@@ -1,0 +1,19 @@
+services:
+  hub:
+    build:
+      context: ../..
+      dockerfile: deploy/hub/Dockerfile
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Keep both management and relay ports off the external interfaces.
+    ports:
+      - 127.0.0.1:18765:18765
+      - 127.0.0.1:18766:18766
+    volumes:
+      - hub-data:/data
+    restart: unless-stopped
+
+volumes:
+  hub-data:

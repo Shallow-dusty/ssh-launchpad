@@ -71,7 +71,7 @@ func (e Executor) runWindowsMSI(ctx context.Context, runner CommandRunner, stage
 			return true, nil
 		case 1618:
 			if i == 2 {
-				return false, fmt.Errorf("Windows Installer is still busy after three attempts (1618); wait for the other installation to finish")
+				return false, fmt.Errorf("installer is still busy after three attempts (Windows Installer 1618); wait for the other installation to finish")
 			}
 			if err := delay(ctx, (2*time.Second)<<i); err != nil {
 				return false, err
@@ -80,5 +80,5 @@ func (e Executor) runWindowsMSI(ctx context.Context, runner CommandRunner, stage
 			return false, err
 		}
 	}
-	return false, errors.New("Windows Installer retries exhausted")
+	return false, errors.New("MSI retries exhausted")
 }

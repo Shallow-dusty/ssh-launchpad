@@ -27,6 +27,7 @@ func (OSCommandRunner) Run(ctx context.Context, command []string, output io.Writ
 	if len(command) == 0 {
 		return errors.New("no executable command is available for this action")
 	}
+	// #nosec G702 -- this is the executor boundary for confirmed engine plans and local recovery journals. The Hub does not dispatch commands.
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	configureChildProcess(cmd)
 	cmd.Stdout = output

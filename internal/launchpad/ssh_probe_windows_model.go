@@ -99,7 +99,7 @@ func windowsSSHServiceEvidence(r windowsSSHRegistration, desiredPort int, windir
 func parseWindowsSSHRegistration(command, windir string, programFiles []string, defaultConfig string) (binary, config string, err error) {
 	binary, rest, ok := takeWindowsServiceArg(command)
 	if !ok {
-		return "", "", fmt.Errorf("Cannot parse the registered sshd PathName; repair it before Apply.")
+		return "", "", fmt.Errorf("cannot parse the registered sshd PathName; repair it before Apply")
 	}
 	known := sameWindowsServicePath(binary, windir+`\System32\OpenSSH\sshd.exe`)
 	for _, root := range programFiles {
@@ -111,18 +111,18 @@ func parseWindowsSSHRegistration(command, windir string, programFiles []string, 
 		}
 	}
 	if !known {
-		return "", "", fmt.Errorf("The sshd service is bound to an unsupported executable path; repair the registration before Apply.")
+		return "", "", fmt.Errorf("sshd service is bound to an unsupported executable path; repair the registration before Apply")
 	}
 	if rest == "" {
 		return binary, defaultConfig, nil
 	}
 	flag, rest, ok := takeWindowsServiceArg(rest)
 	if !ok || flag != "-f" {
-		return "", "", fmt.Errorf("The sshd service uses unsupported startup options; review its PathName before Apply.")
+		return "", "", fmt.Errorf("sshd service uses unsupported startup options; review its PathName before Apply")
 	}
 	config, rest, ok = takeWindowsServiceArg(rest)
 	if !ok || rest != "" || !sameWindowsServicePath(config, defaultConfig) {
-		return "", "", fmt.Errorf("The sshd service uses a custom or unrecognized -f config; review it before Apply.")
+		return "", "", fmt.Errorf("sshd service uses a custom or unrecognized -f config; review it before Apply")
 	}
 	return binary, defaultConfig, nil
 }

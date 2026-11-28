@@ -78,6 +78,11 @@ three firewall policies, macOS drop-in recovery and SSH connection handoff.
 The [engine contract](docs/architecture.md#firewall-policy) and
 [platform support](docs/platform-support.md) describe the supported paths.
 
+M2 adds the standalone [dual-listener Hub](docs/hub-deployment.md), E2E
+ticket encoding, and a redacted telemetry spool with verified HTTPS
+uploads. The private endpoint remains compatible with existing event logs
+and artifact names. Unified host/join orchestration follows in M4.
+
 ## Open validation and product limits
 
 - Unelevated Windows Apply must still be verified end to end: exit 4
@@ -104,10 +109,10 @@ The [engine contract](docs/architecture.md#firewall-policy) and
 
 The October rescan of Go 1.25.13 reported ten reachable standard-library
 advisories requiring Go 1.26.9; the earlier September clean scan is historical.
-The user-approved upgrade now requires **Go 1.26.9** in `go.mod` and updates
-`golang.org/x/crypto` to **v0.56.0** for GO-2026-6354/6355. The final
-post-upgrade govulncheck reports **0 reachable vulnerabilities**, no advisories
-in imported packages, and one module-only advisory.
+The October upgrade moved to Go 1.26.9 and `golang.org/x/crypto` v0.56.0.
+The M2 build requires **Go 1.26.11** in both `go.mod` and the Hub Dockerfile
+to address GO-2026-6809 (certificate distrust) and GO-2026-6859 (HTTP
+request-size handling).
 
 The separate GO-2026-5932 (unmaintained openpgp) use review is complete: the
 current production dependency graph contains no openpgp package. Its upstream

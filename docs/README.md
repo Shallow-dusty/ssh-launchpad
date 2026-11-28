@@ -25,6 +25,7 @@
 ## 架构与维护
 
 - [架构与执行合同](architecture.md)
+- [Hub 部署与新旧日志兼容](hub-deployment.md)
 - [平台支持与验证边界](platform-support.md)
 - [威胁模型](threat-model.md) / [安全问题报告](../SECURITY.md)
 - [贡献约定](../CONTRIBUTING.md)

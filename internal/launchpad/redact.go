@@ -81,6 +81,9 @@ func redactValue(value any) any {
 	}
 }
 
+// RedactDiagnosticText filters free-form telemetry text before queuing it.
+func RedactDiagnosticText(text string) string { return redactText(text) }
+
 // redactText strips credential material, device identity, and public-key
 // comments from free-form text such as captured command output.
 func redactText(text string) string {

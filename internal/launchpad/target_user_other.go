@@ -13,7 +13,7 @@ import (
 func CurrentWindowsTarget() (*WindowsTarget, error) { return nil, nil }
 
 func resolveWindowsTarget(context.Context) (*resolvedWindowsTarget, error) {
-	return nil, errors.New("Windows target identity is unavailable")
+	return nil, errors.New("cannot resolve the Windows target identity")
 }
 
 func targetUserHome() (string, error) {

@@ -1,6 +1,6 @@
 # Development
 
-Requirements: Go 1.26.9+ (the security minimum in `go.mod`), Node 22+ (CI uses 24), pnpm 10+, and installed
+Requirements: Go 1.26.11+ (the security minimum in `go.mod`), Node 22+ (CI uses 24), pnpm 10+, and installed
 Playwright Chromium. Full checks also require ShellCheck on Unix or Pester
 5.7.1+ with PowerShell 7 on Windows. Wails 2.13/NSIS are needed only for
 native desktop/installer builds. Windows-generated script syntax uses
@@ -25,7 +25,9 @@ frontend dependency audit/build/browser tests and platform script checks.
 live Apply, installer lifecycle acceptance, tagging or publication.
 
 Individual groups: `go`, `race`, `types`, `ui`, `docs`, `scripts`, `vuln`,
-`security`. Scanner pins live only in `scripts/check.mjs`; failing groups stop
+`security`, `hub-container`. The Go groups test, build and scan both CLI and
+Hub code; the separate Docker group needs a Linux container runtime and checks
+the two listener boundaries. Scanner pins live only in `scripts/check.mjs`; failing groups stop
 the run. Gosec excludes ignored/generated `build/` artifacts, not source
 packages; all production packages and maintained Go tools stay in scope. `ui` builds once, via the existing `test:e2e` script.
 
@@ -65,6 +67,9 @@ publishing deliberately fails when the file is absent.
 | --- | --- |
 | Root `main.go`, `app*.go`, `elevation.go`, `rollback.go` and adjacent tests | Wails desktop entry and Go bridge; kept at the root for the existing build contract |
 | `cmd/ssh-launchpad/` | CLI wizard, machine JSON entry, terminal and process handling |
+| `cmd/ssh-launchpad-hub/`, `deploy/hub/` | Dual-listener Hub binary and deployment examples |
+| `internal/hub/`, `internal/ticket/`, `internal/relay/` | Private events/artifacts and the isolated encrypted ticket protocol |
+| `internal/telemetry/` | Local telemetry spool, HTTPS replay, verified uploads and feedback export |
 | `internal/launchpad/` | Shared planner/executor, probes, platform actions, recovery and engine tests |
 | `internal/elevation/` | Shared GUI/CLI elevation request protocol and file permissions |
 | `frontend/src/`, `frontend/tests/` | TypeScript/CSS wizard and browser/bridge scenarios |
