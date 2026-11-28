@@ -20,7 +20,8 @@
 - [中文离线帮助](offline-help.zh-CN.md) / [English offline help](offline-help.en.md)
 - [故障排查与恢复](troubleshooting.md)
 - [下载策略与依赖适配边界](network-download-strategy.md)
-- [离线依赖包](offline-pack.md)
+- [统一版组件目录和离线缓存](components.md)
+- [早期版本离线依赖包](offline-pack.md)
 
 ## 架构与维护
 

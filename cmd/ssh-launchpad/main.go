@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
+	"time"
 
 	elevationprotocol "github.com/Shallow-dusty/ssh-launchpad/internal/elevation"
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
@@ -40,7 +42,9 @@ func run(args []string) int {
 		return launchpad.ExitInvalidProfile
 	}
 	currentLanguage = resolveLanguage(options.lang)
-	if options.lang == langZH || options.lang == langEN {
+	// Reading a plan/catalog with an explicit language never updates the
+	// user's stored preferences.
+	if (options.lang == langZH || options.lang == langEN) && (len(args) == 0 || args[0] == "apply") {
 		_ = persistLanguage(options.lang)
 	}
 	if len(args) == 0 {
@@ -73,6 +77,9 @@ func run(args []string) int {
 			fmt.Println(tr("upToDate"))
 		}
 		return launchpad.ExitOK
+	}
+	if args[0] == "components" {
+		return runComponents(context.Background(), args[1:], options.jsonOnly, os.Stdout, os.Stderr)
 	}
 	if args[0] == "rollback" {
 		return runRollback(args[1:], options)
@@ -129,12 +136,24 @@ func runStage(stage launchpad.Stage, args []string, options globalOptions) int {
 	scheduleRisky := flags.Bool("schedule-risky", false, tr("scheduleHelp"))
 	journalDir := flags.String("journal-dir", "", tr("journalHelp"))
 	externalVerify := flags.String("external-verify-target", "", tr("externalHelp"))
+	waitHuman := flags.Duration("wait-human", 0, "wait for a macOS permission action")
+	offlineDir := flags.String("offline-dir", "", "use a verified component cache")
 	if err := flags.Parse(args); err != nil {
 		fmt.Fprintln(os.Stderr, friendlyError(err))
 		return launchpad.ExitInvalidProfile
 	}
 	profile, err := launchpad.LoadProfile(*profilePath)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, friendlyError(err))
+		return launchpad.ExitInvalidProfile
+	}
+	if *offlineDir != "" {
+		profile.Download.OfflineDir = *offlineDir
+	}
+	if err := profile.Validate(); err != nil || *waitHuman < 0 || *waitHuman > launchpad.MaxHumanWait {
+		if err == nil {
+			err = errors.New("--wait-human must be between zero and 30 minutes")
+		}
 		fmt.Fprintln(os.Stderr, friendlyError(err))
 		return launchpad.ExitInvalidProfile
 	}
@@ -146,18 +165,25 @@ func runStage(stage launchpad.Stage, args []string, options globalOptions) int {
 		AutoRollback:       profile.Safety.AutoRollback,
 		JournalDir:         *journalDir,
 		ExternalVerify:     *externalVerify,
+		NonInteractive:     options.nonInteractive,
+		WaitHuman:          *waitHuman,
 	}
 	report, err := executeStage(stage, profile, applyOptions, *outputPath != "-" && !options.jsonOnly)
-	if stage == launchpad.StageApply && report.ExitCode == launchpad.ExitNeedsElevation && *confirmed && isInteractiveTerminal() && !options.nonInteractive {
-		ok, code, elevateErr := elevateAndApply(profile, applyOptions, currentLanguage)
-		if elevateErr != nil {
-			fmt.Fprintln(os.Stderr, friendlyError(elevateErr))
-			return code
+	if stage == launchpad.StageApply && *confirmed {
+		ctx := context.Background()
+		if report.ExitCode == launchpad.ExitNeedsElevation && !options.nonInteractive && isInteractiveTerminal() {
+			report, err = executeElevatedReport(ctx, profile, applyOptions, currentLanguage, runtime.GOOS == "windows")
+		} else if report.HumanAction != nil && report.HumanAction.Code == launchpad.UnixSudoRequired {
+			probe, cancel := context.WithTimeout(ctx, 4*time.Second)
+			ready := sudoWithoutPrompt(probe)
+			cancel()
+			if ready {
+				elevated, elevateErr := executeElevatedReport(ctx, profile, applyOptions, currentLanguage, false)
+				if elevated.ExitCode != launchpad.ExitNeedsElevation {
+					report, err = elevated, elevateErr
+				}
+			}
 		}
-		if ok {
-			fmt.Fprintln(os.Stderr, tr("permissionDone"))
-		}
-		return code
 	}
 	if writeErr := writeReport(*outputPath, report); writeErr != nil {
 		fmt.Fprintln(os.Stderr, friendlyError(writeErr))

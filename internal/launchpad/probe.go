@@ -227,9 +227,34 @@ func probeCapability(ctx context.Context, name string, args ...string) Capabilit
 	return Capability{Installed: true, Path: path, Version: strings.TrimSpace(string(out))}
 }
 
+func tailscaleExecutable(platform Platform) string {
+	if platform != PlatformWindows {
+		if path, err := exec.LookPath("tailscale"); err == nil {
+			return path
+		}
+	}
+	var candidates []string
+	switch platform {
+	case PlatformMacOS:
+		candidates = []string{"/Applications/Tailscale.app/Contents/MacOS/Tailscale"}
+	case PlatformWindows:
+		if root := nativeWindowsProgramFiles(); root != "" {
+			for _, subdir := range []string{"Tailscale", "Tailscale IPN"} {
+				candidates = append(candidates, filepath.Join(root, subdir, "tailscale.exe"))
+			}
+		}
+	}
+	for _, path := range candidates {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return "tailscale"
+}
+
 func probeTailscale(ctx context.Context) TransportState {
-	path, err := exec.LookPath("tailscale")
-	if err != nil {
+	path := tailscaleExecutable(detectPlatform())
+	if path == "tailscale" {
 		return TransportState{}
 	}
 	out, err := runCommand(ctx, 8*time.Second, path, "status", "--json")

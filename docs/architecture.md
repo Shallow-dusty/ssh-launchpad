@@ -112,6 +112,7 @@ Unknown file/runtime failures retain their raw detail. Exit codes are stable:
 | 7 | partial failure |
 | 8 | download failure |
 | 9 | unsupported platform or capability |
+| 10 | operator action required (`needs_human_action` and structured `humanAction`) |
 
 Reports keep network reachability, service health, effective authentication,
 configuration validity, authorized-key evidence, and firewall confidence as

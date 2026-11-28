@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -55,14 +56,16 @@ func elevateAndApply(profile launchpad.Profile, options launchpad.ApplyOptions, 
 	return executeElevatedRequest(profile, options, lang, true)
 }
 
-func invokeElevated(executable, requestPath, digest string) error {
+func sudoWithoutPrompt(context.Context) bool { return false }
+
+func invokeElevated(ctx context.Context, executable, requestPath, digest string, _ bool) error {
 	arguments := []string{"__elevated-apply", "--request", requestPath, "--sha256", digest}
 	script := elevationprotocol.WindowsStartProcessScript(executable, arguments)
 	encoded := elevationprotocol.UTF16LEBase64(script)
 	// #nosec G702 -- the executable and switches are constant; each dynamic
 	// script value is single-quoted by WindowsStartProcessScript and tested.
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	err := cmd.Run()
 	var exitError *exec.ExitError
 	if errors.As(err, &exitError) && exitError.ExitCode() == elevationprotocol.WindowsCancelledExitCode {

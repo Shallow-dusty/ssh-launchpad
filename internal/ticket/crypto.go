@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
 
@@ -110,17 +111,8 @@ func (p Payload) Validate(now time.Time) error {
 	if len(p.Components) == 0 || len(p.Components) > 16 {
 		return errors.New("invalid ticket component list")
 	}
-	seen := map[string]bool{}
-	for _, name := range p.Components {
-		switch name {
-		case "openssh", "tailscale", "ssh-hardening", "firewall", "telemetry":
-		default:
-			return errors.New("unsupported ticket component")
-		}
-		if seen[name] {
-			return errors.New("duplicate ticket component")
-		}
-		seen[name] = true
+	if err := components.ValidateSelection(p.Components); err != nil {
+		return err
 	}
 	if p.Profile.SSH.PasswordAuthentication {
 		return errors.New("ticket SSH must use public-key authentication")

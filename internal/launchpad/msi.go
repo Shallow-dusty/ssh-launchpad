@@ -9,22 +9,25 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 )
 
 const (
-	msiPublisherOpenSSH   = "Microsoft Corporation"
-	msiPublisherTailscale = "Tailscale Inc."
+	msiPublisherOpenSSH   = components.MicrosoftPublisher
+	msiPublisherTailscale = components.TailscalePublisher
 )
 
 func isMSIAction(platform Platform, command []string, action Action) bool {
 	return platform == PlatformWindows && len(command) > 0 &&
-		action.Params["artifactPath"] != "" && strings.EqualFold(filepath.Ext(command[0]), ".msi")
+		(action.Params["artifactPath"] != "" || action.Params["provider"] == components.MSIOfficial) &&
+		strings.EqualFold(filepath.Ext(command[0]), ".msi")
 }
 
 func msiSignatureCommand(path, publisher string) []string {
 	return psCommand(`$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath ` + powershellLiteral(path) +
-		`; if($s.Status -ne 'Valid' -or !$s.SignerCertificate -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -cne ` +
-		powershellLiteral(publisher) + `){throw 'MSI signature or official publisher did not validate'}`)
+		`; if($s.Status -ne 'Valid' -or !$s.SignerCertificate){throw 'MSI Authenticode signature did not validate'}; $org=@($s.SignerCertificate.SubjectName.Decode([Security.Cryptography.X509Certificates.X500DistinguishedNameFlags]::UseNewLines) -split '\r?\n' | ForEach-Object {$_.Trim()}); if($org -cnotcontains ` +
+		powershellLiteral("O="+publisher) + `){throw 'MSI signer is not the official publisher'}`)
 }
 
 func verifyStagedMSI(ctx context.Context, runner CommandRunner, file, publisher string) error {
@@ -35,6 +38,28 @@ func verifyStagedMSI(ctx context.Context, runner CommandRunner, file, publisher 
 	defer cancel()
 	if err := runner.Run(verifyCtx, msiSignatureCommand(file, publisher), io.Discard); err != nil {
 		return &artifactVerificationError{cause: fmt.Errorf("MSI Authenticode publisher verification failed: %w", err)}
+	}
+	return nil
+}
+
+func verifyInstaller(ctx context.Context, runner CommandRunner, platform Platform, action Action, command []string, msi bool) error {
+	if msi {
+		return verifyStagedMSI(ctx, runner, command[0], action.Params["msiPublisher"])
+	}
+	if action.Params["provider"] != components.PKGOfficial {
+		return nil
+	}
+	if platform != PlatformMacOS || len(command) != 5 || command[0] != "/usr/sbin/installer" {
+		return &artifactVerificationError{cause: errors.New("invalid pinned macOS installer invocation")}
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var details safeBuffer
+	err := runner.Run(ctx, []string{"/usr/bin/env", "LC_ALL=C", "/usr/sbin/pkgutil", "--check-signature", command[2]}, &details)
+	status := details.String()
+	if err != nil || !strings.Contains(status, "Notarization: trusted by the Apple notary service") ||
+		!strings.Contains(status, "1. "+components.TailscaleDeveloper+"\n") {
+		return &artifactVerificationError{cause: errors.New("PKG notarization or pinned developer identity did not validate")}
 	}
 	return nil
 }

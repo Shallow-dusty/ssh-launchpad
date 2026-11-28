@@ -3,6 +3,8 @@ package launchpad
 import (
 	"path/filepath"
 	"strings"
+
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 )
 
 // repairSSHInstallAction restores a Windows OpenSSH Server installation whose
@@ -19,8 +21,12 @@ func repairSSHInstallAction(profile Profile, snapshot Snapshot) Action {
 		a.Command = nil
 		return a
 	}
-	if snapshot.SSHServer.Path != "" && !strings.HasSuffix(strings.ToLower(strings.ReplaceAll(snapshot.SSHServer.Path, "/", "\\")), `\system32\openssh\sshd.exe`) {
-		a.Reason = "The registered executable is from the Win32-OpenSSH MSI, not the Windows capability. Repair it with its verified original MSI before retrying."
+	if !isWindowsCapabilityPath(snapshot.SSHServer.Path) {
+		a.Summary = "Repair the registered Win32-OpenSSH installation using a pinned official MSI"
+		return pinnedComponentAction(a, components.OpenSSH, snapshot, "ADDLOCAL=Client,Server", "REINSTALL=ALL", "REINSTALLMODE=vomus")
+	}
+	if profile.Download.OpenSSHProvider == components.MSIOfficial {
+		a.Reason = "The registered broken service belongs to Windows Capability. Repair it with windows-capability first; an MSI will not replace that service in-place."
 		return a
 	}
 	a.Command = psCommand("$ErrorActionPreference='Stop'; " + windowsSSHBindingGuard(snapshot.SSHService) + `$n='OpenSSH.Server~~~~0.0.1.0'; $c=Get-WindowsCapability -Online -Name $n -ErrorAction Stop; if($c.State -ne 'Installed'){throw 'sshd.exe is missing but OpenSSH Server is not a Windows capability; use its verified original installer instead'}; Stop-Service sshd -Force -ErrorAction SilentlyContinue; Write-Progress -Activity 'OpenSSH Server repair' -Status 'Removing broken capability'; Remove-WindowsCapability -Online -Name $n | Out-Null; Write-Progress -Activity 'OpenSSH Server repair' -Status 'Reinstalling'; Add-WindowsCapability -Online -Name $n | Out-Null`)
@@ -31,13 +37,26 @@ func installSSHAction(profile Profile, snapshot Snapshot) Action {
 	a := baseAction("install-ssh", "install_ssh", "ssh-packages", RiskMedium, "Install the OpenSSH client and server", "One or both OpenSSH capabilities are missing.")
 	a.RequiresElevation = true
 	a.Reversible = false
+	if !supportedPackageStrategy(profile.Download.Strategy) {
+		a.Reason = "OpenSSH installation supports a trusted system provider or the pinned official Windows MSI. Use --offline-dir with a catalog asset. No unverified fallback will be attempted."
+		return a
+	}
 	switch snapshot.Platform {
 	case PlatformWindows:
+		if profile.Download.OpenSSHProvider == components.MSIOfficial ||
+			(profile.Download.OpenSSHProvider == "" && profile.Download.OfflineDir != "" && !snapshot.SSHServer.Installed) {
+			if snapshot.SSHServer.Installed && isWindowsCapabilityPath(snapshot.SSHServer.Path) {
+				a.Reason = "A Windows Capability sshd is already registered. Choose windows-capability instead of layering an MSI over it."
+				return a
+			}
+			return pinnedComponentAction(a, components.OpenSSH, snapshot, "ADDLOCAL=Client,Server")
+		}
 		a.Command = psCommand(`$ErrorActionPreference='Stop'; foreach($n in 'OpenSSH.Client~~~~0.0.1.0','OpenSSH.Server~~~~0.0.1.0'){ $c=Get-WindowsCapability -Online -Name $n; if($c.State -ne 'Installed'){ Write-Progress -Activity 'Windows OpenSSH servicing' -Status $n; Add-WindowsCapability -Online -Name $n | Out-Host } }`)
 	case PlatformMacOS:
 		a.Mutating = false
 		a.Risk = RiskLow
 		a.Summary = "Use the OpenSSH components included with macOS"
+		a.Reason = "Restore the built-in macOS OpenSSH components before continuing."
 		a.Command = nil
 	case PlatformLinux, PlatformWSL:
 		a.Command = unixCommand(linuxInstallSSH(snapshot.PackageManager))
@@ -64,8 +83,8 @@ func installTailscaleAction(profile Profile, snapshot Snapshot) Action {
 	a := baseAction("install-tailscale", "install_tailscale", "transport", RiskMedium, "Install Tailscale as the optional secure transport", "Tailnet mode is requested and Tailscale is missing.")
 	a.RequiresElevation = true
 	a.Reversible = false
-	if profile.Download.Strategy != "official" && profile.Download.Strategy != "package-manager" && !(profile.Download.Strategy == "offline" && snapshot.Platform == PlatformWindows) {
-		a.Reason = "The Tailscale installer does not support this download strategy. Select the system package manager or a verified Windows offline installer; no fallback will be attempted."
+	if !supportedPackageStrategy(profile.Download.Strategy) && !(profile.Download.Strategy == "offline" && snapshot.Platform == PlatformWindows) {
+		a.Reason = "The Tailscale installer does not support this download strategy. Choose the pinned official package, a trusted package manager or a verified Windows offline installer."
 		return a
 	}
 	switch snapshot.Platform {
@@ -80,26 +99,41 @@ func installTailscaleAction(profile Profile, snapshot Snapshot) Action {
 				a.Command = []string{profile.Download.OfflineBundle}
 				a.Params["msiPublisher"] = msiPublisherTailscale
 			}
-		} else if snapshot.PackageManager == "winget" {
+		} else if profile.Download.Strategy == "package-manager" && snapshot.PackageManager == "winget" {
 			a.Command = []string{"winget.exe", "install", "--id", "Tailscale.Tailscale", "--exact", "--accept-package-agreements", "--accept-source-agreements"}
+		} else if profile.Download.Strategy == "official" {
+			return pinnedComponentAction(a, components.Tailscale, snapshot)
 		} else {
-			a.Command = nil
-			a.Reason = "Tailscale installation needs winget or an explicitly selected verified offline bundle."
+			a.Reason = "Tailscale package-manager strategy needs winget. The official strategy uses a pinned MSI."
 		}
 	case PlatformMacOS:
-		if snapshot.PackageManager == "brew" {
-			a.Command = []string{"brew", "install", "--cask", "tailscale-app"}
-		} else {
-			a.Command = nil
-			a.Reason = "Tailscale installation needs Homebrew or an explicitly selected verified offline bundle."
+		if profile.Download.Strategy == "official" {
+			return pinnedComponentAction(a, components.Tailscale, snapshot)
 		}
+		// Homebrew does not support installing a cask as the root helper.
+		a.Reason = "Use the pinned official macOS PKG or install the Homebrew cask as your normal user before Check."
 	case PlatformLinux, PlatformWSL:
-		a.Command = nil
-		a.Risk = RiskHigh
-		a.Summary = "Install Tailscale from its verified official repository or offline bundle"
-		a.Reason = "SSH Launchpad will not execute curl-to-shell installers. Configure a trusted package repository or provide an offline bundle."
+		if profile.Download.Strategy == "package-manager" {
+			switch snapshot.PackageManager {
+			case "apt-get":
+				a.Command = []string{"apt-get", "install", "-y", "tailscale"}
+			case "dnf", "yum":
+				a.Command = []string{snapshot.PackageManager, "install", "-y", "tailscale"}
+			}
+		}
+		if len(a.Command) == 0 {
+			a.Reason = "Install Tailscale from a configured and trusted system repository (apt, dnf or yum), or install a verified offline package manually. No network script is executed."
+		}
 	}
 	return a
+}
+
+func supportedPackageStrategy(strategy string) bool {
+	return strategy == "official" || strategy == "package-manager"
+}
+
+func isWindowsCapabilityPath(path string) bool {
+	return path == "" || strings.HasSuffix(strings.ToLower(strings.ReplaceAll(path, "/", "\\")), `\system32\openssh\sshd.exe`)
 }
 
 func linuxInstallSSH(manager string) string {

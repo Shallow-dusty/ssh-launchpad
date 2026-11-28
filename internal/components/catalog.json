@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "openssh",
+      "title": "OpenSSH",
+      "description": "Check or install the OpenSSH client and server.",
+      "assist": true,
+      "variants": [
+        {
+          "platform": "windows/*",
+          "provider": "windows-capability"
+        },
+        {
+          "platform": "windows/amd64",
+          "provider": "msi-official",
+          "artifact": {
+            "name": "OpenSSH-Win64-v10.4.0.0.msi",
+            "url": "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64-v10.4.0.0.msi",
+            "sha256": "788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9",
+            "bytes": 6889472,
+            "publisher": "Microsoft Corporation"
+          },
+          "version": "10.4.0.0p1-Preview"
+        },
+        {
+          "platform": "windows/arm64",
+          "provider": "msi-official",
+          "artifact": {
+            "name": "OpenSSH-ARM64-v10.4.0.0.msi",
+            "url": "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-ARM64-v10.4.0.0.msi",
+            "sha256": "75fa139d8975eedb706d9180f454e2148af09d417692825f383fe00610b00e21",
+            "bytes": 6590464,
+            "publisher": "Microsoft Corporation"
+          },
+          "version": "10.4.0.0p1-Preview"
+        },
+        {
+          "platform": "macos/*",
+          "provider": "system"
+        },
+        {
+          "platform": "linux/*",
+          "provider": "package-manager"
+        },
+        {
+          "platform": "wsl/*",
+          "provider": "package-manager"
+        }
+      ]
+    },
+    {
+      "id": "tailscale",
+      "title": "Tailscale",
+      "description": "Use or install the optional Tailnet transport.",
+      "assist": true,
+      "variants": [
+        {
+          "platform": "windows/amd64",
+          "provider": "msi-official",
+          "artifact": {
+            "name": "tailscale-setup-1.104.7-amd64.msi",
+            "url": "https://pkgs.tailscale.com/stable/tailscale-setup-1.104.7-amd64.msi",
+            "sha256": "676b5b32fdd1aeaee90d8e8f38e222635b216fbdfbf877bf01cb1d7cda330ec5",
+            "bytes": 38775808,
+            "publisher": "Tailscale Inc."
+          },
+          "version": "1.104.7"
+        },
+        {
+          "platform": "windows/arm64",
+          "provider": "msi-official",
+          "artifact": {
+            "name": "tailscale-setup-1.104.7-arm64.msi",
+            "url": "https://pkgs.tailscale.com/stable/tailscale-setup-1.104.7-arm64.msi",
+            "sha256": "904c4d877e306d601ac6dc1216091064769be9c942a2a1acc0cd98ffc6ee9191",
+            "bytes": 36453888,
+            "publisher": "Tailscale Inc."
+          },
+          "version": "1.104.7"
+        },
+        {
+          "platform": "windows/*",
+          "provider": "package-manager"
+        },
+        {
+          "platform": "macos/*",
+          "provider": "pkg-official",
+          "artifact": {
+            "name": "Tailscale-1.104.7-macos.pkg",
+            "url": "https://pkgs.tailscale.com/stable/Tailscale-1.104.7-macos.pkg",
+            "sha256": "0ecab60e098d31f9cbd334867474293dc08978154665da75c3f3fe1f8215d6e7",
+            "bytes": 22369022,
+            "publisher": "Developer ID Installer: Tailscale Inc. (W5364U7YZB)"
+          },
+          "version": "1.104.7"
+        },
+        {
+          "platform": "macos/*",
+          "provider": "package-manager"
+        },
+        {
+          "platform": "linux/*",
+          "provider": "package-manager"
+        },
+        {
+          "platform": "wsl/*",
+          "provider": "package-manager"
+        }
+      ]
+    },
+    {
+      "id": "ssh-hardening",
+      "title": "SSH hardening",
+      "description": "Use public-key authentication for the target account.",
+      "assist": true,
+      "variants": [
+        {
+          "platform": "windows/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "macos/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "linux/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "wsl/*",
+          "provider": "engine"
+        }
+      ]
+    },
+    {
+      "id": "firewall",
+      "title": "Firewall rules",
+      "description": "Review and optionally manage SSH firewall exposure.",
+      "assist": true,
+      "variants": [
+        {
+          "platform": "windows/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "macos/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "linux/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "wsl/*",
+          "provider": "engine"
+        }
+      ]
+    },
+    {
+      "id": "telemetry",
+      "title": "Telemetry",
+      "description": "Queue and deliver redacted diagnostics to a private Hub.",
+      "assist": true,
+      "variants": [
+        {
+          "platform": "windows/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "macos/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "linux/*",
+          "provider": "engine"
+        },
+        {
+          "platform": "wsl/*",
+          "provider": "engine"
+        }
+      ]
+    },
+    {
+      "id": "gui",
+      "title": "SSH Launchpad Studio",
+      "description": "Separate desktop distribution; not bundled with the CLI.",
+      "assist": false,
+      "variants": [
+        {
+          "platform": "windows/amd64",
+          "provider": "distribution"
+        }
+      ]
+    }
+  ]
+}

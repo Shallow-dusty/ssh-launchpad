@@ -35,7 +35,8 @@ export function profileToYAML(profile: Profile): string {
     ? labels.map(([key, value]) => `  ${scalar(key)}: ${scalar(value)}`).join("\n")
     : "  {}";
   const wsl = profile.target.wsl ? "\n  wsl: true" : "";
-  return `schemaVersion: ${profile.schemaVersion}
+  const componentBlock = profile.components ? "\n" + list("components", profile.components).replaceAll("\n    ", "\n  ") : "";
+  return `schemaVersion: ${profile.schemaVersion}${componentBlock}
 name: ${scalar(profile.name)}
 target:
   platform: ${scalar(profile.target.platform)}${wsl}
@@ -58,6 +59,8 @@ download:
   proxyUrl: ${scalar(profile.download.proxyUrl)}
   offlineBundle: ${scalar(profile.download.offlineBundle)}
   offlineSha256: ${scalar(profile.download.offlineSha256)}
+  offlineDir: ${scalar(profile.download.offlineDir)}
+  openSshProvider: ${scalar(profile.download.openSshProvider)}
   cacheDir: ${scalar(profile.download.cacheDir)}
   retries: ${profile.download.retries}
 safety:

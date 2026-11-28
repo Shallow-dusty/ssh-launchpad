@@ -13,6 +13,11 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+func nativeWindowsProgramFiles() string {
+	path, _ := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	return path
+}
+
 func targetUserHome() (string, error) {
 	return os.UserHomeDir()
 }

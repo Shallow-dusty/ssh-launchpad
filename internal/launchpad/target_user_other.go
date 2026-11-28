@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+func nativeWindowsProgramFiles() string { return "" }
+
 func CurrentWindowsTarget() (*WindowsTarget, error) { return nil, nil }
 
 func resolveWindowsTarget(context.Context) (*resolvedWindowsTarget, error) {

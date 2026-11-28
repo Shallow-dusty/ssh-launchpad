@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 )
 
 type Planner struct{}
@@ -49,12 +51,13 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		plan.Blockers = append(plan.Blockers, "The profile requires a WSL target, but this process is not running inside WSL.")
 		return plan
 	}
-	if !profile.SSH.Enabled {
-		plan.NoChanges = true
+	if !profile.SSH.Enabled && profile.Components == nil {
 		plan.Warnings = append(plan.Warnings, "SSH is disabled in the selected profile; no SSH mutations were planned.")
 		return plan
 	}
-	if snapshot.Platform == PlatformWindows {
+	configuresSSH := profile.configuresSSH()
+	installsSSH := profile.SSH.Enabled && profile.HasComponent(components.OpenSSH)
+	if (installsSSH || configuresSSH) && snapshot.Platform == PlatformWindows {
 		if profile.Advanced.WindowsSSHService != "" && !strings.EqualFold(profile.Advanced.WindowsSSHService, "sshd") {
 			plan.Blockers = append(plan.Blockers, "The Windows adapter only manages the SCM sshd service.")
 		}
@@ -65,7 +68,7 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 			plan.Blockers = append(plan.Blockers, "The requested SSH port has a TCP listener owned by a different process than the sshd service.")
 		}
 	}
-	if snapshot.Platform == PlatformMacOS {
+	if configuresSSH && snapshot.Platform == PlatformMacOS {
 		if profile.SSH.Port != 22 {
 			plan.Blockers = append(plan.Blockers, "The macOS Remote Login adapter requires the stock launchd TCP port 22.")
 		}
@@ -73,18 +76,20 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 			plan.Blockers = append(plan.Blockers, "The managed macOS Remote Login policy requires key-only SSH.")
 		}
 	}
-	if snapshot.SSHPolicyError != "" {
+	if configuresSSH && snapshot.SSHPolicyError != "" {
 		plan.Blockers = append(plan.Blockers, snapshot.SSHPolicyError)
 	}
-	if profile.firewallPolicy() != FirewallStrict && profile.SSH.PasswordAuthentication {
+	if configuresSSH && profile.firewallPolicy() != FirewallStrict && profile.SSH.PasswordAuthentication {
 		plan.Blockers = append(plan.Blockers, "The selected firewall policy requires key-only SSH.")
 	}
 	if len(plan.Blockers) > 0 {
 		return plan
 	}
-	if profile.Transport.Mode == "tailnet" && !snapshot.Tailscale.Online {
+	tailscaleSelected := profile.HasComponent(components.Tailscale)
+	if profile.Transport.Mode == "tailnet" && !snapshot.Tailscale.Online && (tailscaleSelected || configuresSSH) {
 		transportReadyAfterApply := false
-		if !snapshot.Tailscale.Installed && profile.Transport.Install {
+		installTransport := profile.Transport.Install && tailscaleSelected
+		if !snapshot.Tailscale.Installed && installTransport {
 			action := installTailscaleAction(profile, snapshot)
 			if len(action.Command) == 0 {
 				plan.Blockers = append(plan.Blockers, action.Reason)
@@ -95,24 +100,23 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		switch {
 		case len(plan.Blockers) > 0:
 			// The blocker above already explains why no transport action was planned.
-		case strings.TrimSpace(profile.Transport.AuthKey) != "" && (snapshot.Tailscale.Installed || profile.Transport.Install):
+		case tailscaleSelected && strings.TrimSpace(profile.Transport.AuthKey) != "" && (snapshot.Tailscale.Installed || installTransport):
 			plan.Actions = append(plan.Actions, authenticateTailscaleAction(snapshot))
 			plan.Warnings = append(plan.Warnings, "The profile carries a Tailscale auth key. It is used only during Apply and never appears in the plan, journal, or reports.")
 			transportReadyAfterApply = true
-		case !snapshot.Tailscale.Installed && profile.Transport.Install:
+		case !snapshot.Tailscale.Installed && installTransport:
 			plan.Warnings = append(plan.Warnings, "This is a phased setup. After Tailscale is installed, sign in and run Check again; SSH and firewall changes are intentionally deferred.")
-		default:
+		case configuresSSH:
 			plan.Blockers = append(plan.Blockers, "Tailnet exposure is selected, but Tailscale is not online. Install/sign in to Tailscale, then run Check again.")
 		}
-		if !transportReadyAfterApply {
-			plan.NoChanges = len(plan.Actions) == 0 && len(plan.Blockers) == 0
+		if !transportReadyAfterApply && (configuresSSH || len(plan.Blockers) > 0) {
 			return plan
 		}
 	}
-	if !snapshot.SSHClient.Installed || !snapshot.SSHServer.Installed ||
-		(snapshot.Platform == PlatformWindows && snapshot.SSHServer.BinaryExists != nil && !*snapshot.SSHServer.BinaryExists) {
-		if profile.Download.Strategy != "official" && profile.Download.Strategy != "package-manager" {
-			plan.Blockers = append(plan.Blockers, "OpenSSH installation supports only the configured system package manager; offline/mirror/proxy/cache strategies are unsupported. No online fallback will be attempted.")
+	if (installsSSH || configuresSSH) && (!snapshot.SSHClient.Installed || !snapshot.SSHServer.Installed ||
+		(snapshot.Platform == PlatformWindows && snapshot.SSHServer.BinaryExists != nil && !*snapshot.SSHServer.BinaryExists)) {
+		if !installsSSH {
+			plan.Blockers = append(plan.Blockers, "OpenSSH is missing or broken, but installation of the OpenSSH component is disabled.")
 			return plan
 		}
 		action := installSSHAction(profile, snapshot)
@@ -125,6 +129,10 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		}
 		plan.Actions = append(plan.Actions, action)
 		plan.Warnings = append(plan.Warnings, "Phased setup: restore OpenSSH first, then Check and review a new plan before authentication/firewall changes. The package manager may start its default service.")
+		return plan
+	}
+	if !configuresSSH {
+		plan.Warnings = append(plan.Warnings, "SSH hardening is not selected; SSH access, authorization and firewall were left unchanged.")
 		return plan
 	}
 	if snapshot.SSHPolicyNotInitialized {

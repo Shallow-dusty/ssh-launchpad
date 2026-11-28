@@ -114,7 +114,7 @@ func (e *Engine) Verify(ctx context.Context, profile Profile) (Report, error) {
 		}
 		return finishReportError(report, ExitVerificationFailed, errors.New(message))
 	}
-	if profile.SSH.Enabled && snapshot.Platform == PlatformWindows &&
+	if profile.configuresSSH() && snapshot.Platform == PlatformWindows &&
 		(!snapshot.SSHService.ListenerChecked || !snapshot.SSHService.ListenerOwned || snapshot.SSHService.ProcessID <= 0) {
 		return finishReportError(report, ExitVerificationFailed, errors.New("cannot attribute the SSH port's listening sockets to the registered sshd service PID"))
 	}
@@ -122,7 +122,7 @@ func (e *Engine) Verify(ctx context.Context, profile Profile) (Report, error) {
 	if err != nil {
 		return finishReportError(report, ExitVerificationFailed, err)
 	}
-	if profile.SSH.Enabled {
+	if profile.configuresSSH() {
 		switch profile.firewallPolicy() {
 		case FirewallNone:
 			report.FirewallConfidence = FirewallUnmanaged

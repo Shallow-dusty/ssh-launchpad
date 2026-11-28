@@ -117,7 +117,7 @@ func readHostPublicKey(path string) ([]byte, error) {
 }
 
 func verifiedConnection(profile Profile, snapshot Snapshot) (*ConnectionInfo, error) {
-	if !profile.SSH.Enabled {
+	if !profile.configuresSSH() {
 		return nil, nil
 	}
 	if len(snapshot.HostKeys) == 0 {

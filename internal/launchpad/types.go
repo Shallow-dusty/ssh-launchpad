@@ -49,6 +49,7 @@ type Profile struct {
 	Safety        SafetyProfile     `json:"safety" yaml:"safety"`
 	Advanced      AdvancedProfile   `json:"advanced" yaml:"advanced"`
 	Labels        map[string]string `json:"labels" yaml:"labels,omitempty"`
+	Components    []string          `json:"components" yaml:"components"`
 }
 
 type TargetProfile struct {
@@ -104,13 +105,15 @@ type ExposureProfile struct {
 }
 
 type DownloadProfile struct {
-	Strategy      string `json:"strategy" yaml:"strategy"`
-	MirrorBaseURL string `json:"mirrorBaseUrl,omitempty" yaml:"mirrorBaseUrl,omitempty"`
-	ProxyURL      string `json:"proxyUrl,omitempty" yaml:"proxyUrl,omitempty"`
-	OfflineBundle string `json:"offlineBundle,omitempty" yaml:"offlineBundle,omitempty"`
-	OfflineSHA256 string `json:"offlineSha256,omitempty" yaml:"offlineSha256,omitempty"`
-	CacheDir      string `json:"cacheDir,omitempty" yaml:"cacheDir,omitempty"`
-	Retries       int    `json:"retries" yaml:"retries"`
+	Strategy        string `json:"strategy" yaml:"strategy"`
+	MirrorBaseURL   string `json:"mirrorBaseUrl,omitempty" yaml:"mirrorBaseUrl,omitempty"`
+	ProxyURL        string `json:"proxyUrl,omitempty" yaml:"proxyUrl,omitempty"`
+	OfflineBundle   string `json:"offlineBundle,omitempty" yaml:"offlineBundle,omitempty"`
+	OfflineSHA256   string `json:"offlineSha256,omitempty" yaml:"offlineSha256,omitempty"`
+	OfflineDir      string `json:"offlineDir,omitempty" yaml:"offlineDir,omitempty"`
+	OpenSSHProvider string `json:"openSshProvider,omitempty" yaml:"openSshProvider,omitempty"`
+	CacheDir        string `json:"cacheDir,omitempty" yaml:"cacheDir,omitempty"`
+	Retries         int    `json:"retries" yaml:"retries"`
 }
 
 type SafetyProfile struct {
@@ -306,6 +309,7 @@ const (
 	ReasonDownloadFailed       FailureReason = "download_failed"
 	ReasonVerificationFailed   FailureReason = "verification_failed"
 	ReasonRollbackFailed       FailureReason = "rollback_failed"
+	ReasonNeedsHumanAction     FailureReason = "needs_human_action"
 )
 
 type Report struct {
@@ -328,6 +332,7 @@ type Report struct {
 	ReasonCode         FailureReason      `json:"reasonCode,omitempty"`
 	FirewallConfidence FirewallConfidence `json:"firewallConfidence,omitempty"`
 	Connection         *ConnectionInfo    `json:"connection,omitempty"`
+	HumanAction        *HumanAction       `json:"humanAction,omitempty"`
 }
 
 type Journal struct {
@@ -350,6 +355,9 @@ type ApplyOptions struct {
 	AutoRollback       bool
 	JournalDir         string
 	ExternalVerify     string
+	NonInteractive     bool
+	WaitHuman          time.Duration
+	SessionID          string
 }
 
 type EventSink func(Event)
@@ -364,4 +372,5 @@ const (
 	ExitPartialFailure       = 7
 	ExitDownloadFailure      = 8
 	ExitUnsupported          = 9
+	ExitNeedsHumanAction     = 10
 )

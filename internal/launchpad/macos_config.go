@@ -28,8 +28,13 @@ func macOSDropInCommands(config string, profile Profile, sshd string) ([]string,
 		`tmp="$(mktemp "$backup.write.XXXXXX")"; `
 	block := macDropInHeader + "\nPasswordAuthentication " + yesNo(profile.SSH.PasswordAuthentication) +
 		"\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n"
-	apply += `printf %s ` + shQuote(block) + ` > "$tmp"; chmod 644 "$tmp"; mv -f "$tmp" "$dropin"; ` +
-		shQuote(sshd) + ` -t -f "$config"; effective="$(` + shQuote(sshd) + ` -T -f "$config")"; ` +
+	apply += `printf %s ` + shQuote(block) + ` > "$tmp"; chmod 644 "$tmp"; mv -f "$tmp" "$dropin"; `
+	if sshd == "/usr/sbin/sshd" {
+		// Remote Login can be disabled on a fresh host. OpenSSH's -A
+		// initializes only missing host keys before the config syntax test.
+		apply += "/usr/bin/ssh-keygen -A; "
+	}
+	apply += shQuote(sshd) + ` -t -f "$config"; effective="$(` + shQuote(sshd) + ` -T -f "$config")"; ` +
 		`printf '%s\n' "$effective" | awk -v port=` + strconv.Itoa(profile.SSH.Port) + ` -v password=` + yesNo(profile.SSH.PasswordAuthentication) +
 		` '$1=="port" {n++; p=$2} $1=="passwordauthentication" {a=$2} $1=="kbdinteractiveauthentication" {k=$2} $1=="pubkeyauthentication" {u=$2} END {exit !(n==1 && p==port && a==password && k=="no" && u=="yes")}' || { echo 'Existing sshd policy overrides the managed drop-in; restored prior state' >&2; exit 1; }; trap - EXIT HUP INT TERM`
 	// launchd accepts each connection through the stock socket and starts a

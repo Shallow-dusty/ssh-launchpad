@@ -83,6 +83,10 @@ ticket encoding, and a redacted telemetry spool with verified HTTPS
 uploads. The private endpoint remains compatible with existing event logs
 and artifact names. Unified host/join orchestration follows in M4.
 
+M3 adds the [pinned component catalog](docs/components.md), offline
+staging and explicit permission-wall reports. Component installation and
+permission transitions are covered with fixtures and mock command runners.
+
 ## Open validation and product limits
 
 - Unelevated Windows Apply must still be verified end to end: exit 4

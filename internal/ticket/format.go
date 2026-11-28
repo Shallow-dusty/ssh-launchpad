@@ -6,12 +6,12 @@ import (
 	"errors"
 	"net"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
 
 var alphabet = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
-var sessionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 const (
 	idBytes   = 12
@@ -45,7 +45,7 @@ func ValidID(id string) bool {
 	return err == nil && len(data) == idBytes && alphabet.EncodeToString(data) == id
 }
 
-func ValidSessionID(id string) bool { return sessionPattern.MatchString(id) }
+func ValidSessionID(id string) bool { return launchpad.ValidSessionID(id) }
 
 func (c Code) Short() (string, error) {
 	if !ValidID(c.ID) || c.seed == [seedBytes]byte{} {

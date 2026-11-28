@@ -40,12 +40,16 @@ type Executor struct {
 	Sink               EventSink
 	AdministratorCheck func(context.Context, Platform) bool
 	Delay              func(context.Context, time.Duration) error
+	RemoteLoginReady   func(context.Context) bool
 }
 
 func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts ApplyOptions) (Report, error) {
 	started := time.Now().UTC()
 	report := newReport(StageApply, profile.Name, started)
 	report.Plan = &plan
+	if opts.WaitHuman < 0 || opts.WaitHuman > MaxHumanWait || (opts.SessionID != "" && !ValidSessionID(opts.SessionID)) {
+		return finishReportError(report, ExitInvalidProfile, errors.New("invalid human-action wait or session ID"))
+	}
 	if !opts.Confirmed {
 		report.ExitCode = ExitConfirmationRequired
 		report.ReasonCode = ReasonConfirmationRequired
@@ -97,6 +101,13 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		adminCheck = detectAdministrator
 	}
 	if containsElevated(plan.Actions) && !adminCheck(ctx, plan.Platform) {
+		if opts.NonInteractive {
+			code := UnixSudoRequired
+			if plan.Platform == PlatformWindows {
+				code = WindowsUACRequired
+			}
+			return humanActionReport(report, makeHumanAction(plan.Platform, code, opts.SessionID))
+		}
 		report.ExitCode = ExitNeedsElevation
 		report.ReasonCode = ReasonElevationRequired
 		report.Error = "The plan contains elevated actions. Re-run Apply from an administrator/root session."
@@ -138,7 +149,7 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 			report.Results = append(report.Results, result)
 			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
 		}
-		command, cleanupArtifact, err := stageVerifiedActionArtifact(action, materializedCommand, journalDir, report.ID)
+		command, cleanupArtifact, err := e.stageApplyArtifact(ctx, action, materializedCommand, profile, plan.Platform, journalDir, &report)
 		if err != nil {
 			result.Status = "not-started"
 			result.Error = err.Error()
@@ -147,15 +158,13 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
 		}
 		msi := isMSIAction(plan.Platform, command, action)
-		if msi {
-			if err := verifyStagedMSI(ctx, runner, command[0], action.Params["msiPublisher"]); err != nil {
-				cleanupArtifact()
-				result.Status = "not-started"
-				result.Error = err.Error()
-				result.Finished = time.Now().UTC()
-				report.Results = append(report.Results, result)
-				return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
-			}
+		if err := verifyInstaller(ctx, runner, plan.Platform, action, command, msi); err != nil {
+			cleanupArtifact()
+			result.Status = "not-started"
+			result.Error = err.Error()
+			result.Finished = time.Now().UTC()
+			report.Results = append(report.Results, result)
+			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
 		}
 		if action.SelfCutRisk && opts.ScheduleRisky {
 			delay := e.Delay
@@ -183,6 +192,10 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		var buffer safeBuffer
 		if msi {
 			result.RebootRequired, err = e.runWindowsMSI(ctx, runner, command, &buffer)
+		} else if plan.Platform == PlatformMacOS && (action.Operation == "authenticate_tailscale" || action.Operation == "enable_sshd") {
+			actionCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			err = runner.Run(actionCtx, command, &buffer)
+			cancel()
 		} else {
 			err = runner.Run(ctx, command, &buffer)
 		}
@@ -191,7 +204,29 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		if action.Operation == "authenticate_tailscale" {
 			result.Output = redactCredentialText(result.Output, profile.Transport.AuthKey)
 		}
+		var human *HumanAction
+		if err != nil && plan.Platform == PlatformMacOS {
+			var resolved bool
+			resolved, human = e.observeHumanAction(ctx, runner, action, opts, result.Output)
+			if resolved {
+				err = nil
+			}
+		}
 		result.Finished = time.Now().UTC()
+		if human != nil {
+			// Keep the hardened preimage in place while the user handles the
+			// OS prompt. Restoring a permissive config here could expose it
+			// the moment the operator switches Remote Login on.
+			result.Status = "needs-human-action"
+			result.Error = human.Instruction
+			report.Results = append(report.Results, result)
+			journal.Status, journal.Results = "waiting-human-action", report.Results
+			if err := writeJournalAtomic(journalPath, &journal); err != nil {
+				return finishReportError(report, ExitPartialFailure, fmt.Errorf("record human-action pause: %w", err))
+			}
+			e.emit(StageApply, action.ID, "needs_human_action", human.Title, &report)
+			return humanActionReport(report, human)
+		}
 		if err != nil {
 			result.Status = "failed"
 			executionError := err.Error()
@@ -246,10 +281,10 @@ func materializeActionCommand(action Action, profile Profile, platform Platform)
 		// briefly before giving up; the install action immediately precedes
 		// this one in the same Apply run.
 		quotedKey := strings.ReplaceAll(key, "'", "''")
-		script := fmt.Sprintf(`$ErrorActionPreference='Stop'; $key='%s'; $exe=$null; for($i=0;$i -lt 30 -and !$exe;$i++){ $command=Get-Command tailscale.exe -ErrorAction SilentlyContinue; if($command){$exe=$command.Source}; if(!$exe){$candidate=Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'; if(Test-Path $candidate){$exe=$candidate}}; if(!$exe){Start-Sleep -Seconds 1} }; if(!$exe){throw 'tailscale.exe was not found after installation'}; & $exe up ("--auth-key="+$key); if($LASTEXITCODE -ne 0){throw 'Tailscale authentication failed'}`, quotedKey)
+		script := fmt.Sprintf(`$ErrorActionPreference='Stop'; $key='%s'; $exe=$null; $pf=[Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles); for($i=0;$i -lt 30 -and !$exe;$i++){ foreach($rel in @('Tailscale\tailscale.exe','Tailscale IPN\tailscale.exe')){$candidate=Join-Path $pf $rel; if(Test-Path -LiteralPath $candidate -PathType Leaf){$exe=$candidate;break}}; if(!$exe){Start-Sleep -Seconds 1} }; if(!$exe){throw 'tailscale.exe was not found after installation'}; & $exe up ("--auth-key="+$key); if($LASTEXITCODE -ne 0){throw 'Tailscale authentication failed'}`, quotedKey)
 		return psCommand(script), nil
 	case PlatformLinux, PlatformWSL, PlatformMacOS:
-		return []string{"tailscale", "up", "--auth-key=" + key}, nil
+		return []string{tailscaleExecutable(platform), "up", "--auth-key=" + key}, nil
 	default:
 		return nil, fmt.Errorf("tailscale authentication is unsupported on platform %q", platform)
 	}
@@ -448,7 +483,7 @@ func containsElevated(actions []Action) bool {
 
 func resultAttempted(results []ActionResult, id string) bool {
 	for _, result := range results {
-		if result.ActionID == id && (result.Status == "running" || result.Status == "failed" || result.Status == "completed" || result.Status == "scheduled") {
+		if result.ActionID == id && (result.Status == "running" || result.Status == "failed" || result.Status == "completed" || result.Status == "scheduled" || result.Status == "needs-human-action") {
 			return true
 		}
 	}

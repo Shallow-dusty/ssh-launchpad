@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
@@ -216,6 +217,15 @@ func (p Profile) Validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("unsupported download.strategy %q", p.Download.Strategy))
 	}
+	if err := components.ValidateSelection(p.Components); err != nil {
+		errs = append(errs, err)
+	}
+	if p.Download.OpenSSHProvider != "" && p.Download.OpenSSHProvider != components.WindowsCapability && p.Download.OpenSSHProvider != components.MSIOfficial {
+		errs = append(errs, errors.New("download.openSshProvider must be windows-capability or msi-official"))
+	}
+	if len(p.Download.OfflineDir) > 4096 || strings.ContainsAny(p.Download.OfflineDir, "\x00\r\n") {
+		errs = append(errs, errors.New("invalid download.offlineDir"))
+	}
 	if p.Download.Strategy == "mirror" {
 		if err := validateHTTPSURL(p.Download.MirrorBaseURL); err != nil {
 			errs = append(errs, fmt.Errorf("mirrorBaseUrl: %w", err))
@@ -253,8 +263,24 @@ func (p Profile) Validate() error {
 	return errors.Join(errs...)
 }
 
+func (p Profile) HasComponent(id string) bool {
+	if p.Components == nil {
+		return id != components.Telemetry && id != components.GUI
+	}
+	for _, selected := range p.Components {
+		if selected == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (p Profile) configuresSSH() bool {
+	return p.SSH.Enabled && p.HasComponent(components.SSHHardening)
+}
+
 func (p Profile) firewallPolicy() FirewallPolicy {
-	if p.Exposure.Mode == "none" || p.Exposure.FirewallPolicy == FirewallNone {
+	if !p.HasComponent(components.Firewall) || p.Exposure.Mode == "none" || p.Exposure.FirewallPolicy == FirewallNone {
 		return FirewallNone
 	}
 	if p.Exposure.FirewallPolicy == FirewallScopedAssist {

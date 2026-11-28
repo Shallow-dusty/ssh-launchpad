@@ -19,6 +19,8 @@ func failureReason(stage Stage, code int) FailureReason {
 		return ReasonDownloadFailed
 	case ExitUnsupported:
 		return ReasonUnsupported
+	case ExitNeedsHumanAction:
+		return ReasonNeedsHumanAction
 	case ExitPartialFailure:
 		if stage == StageRollback {
 			return ReasonRollbackFailed
