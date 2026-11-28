@@ -10,6 +10,7 @@ real-host or remote CI evidence.
 | --- | --- |
 | Published release | [v0.2.5](https://github.com/Shallow-dusty/ssh-launchpad/releases/tag/v0.2.5) |
 | Source version | **v0.2.6 candidate**, not tagged or published in this baseline |
+| Unified development | `VERSION` tracks the `1.0.0-alpha.1` integration line (M0–M4). Existing 0.2.6 build metadata stays intact until M5 aligns the packaging for 1.0.0; tag/publish only after release gates. |
 | Last recorded green CI | Run `34736001130`, commit `68ee28f`; all eight jobs passed. This is not proof of CI on later commits. |
 | Real-machine acceptance | One disposable Azure Windows Server 2022 round, 2026-09-15/16; details below |
 

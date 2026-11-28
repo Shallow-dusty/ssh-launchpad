@@ -8,6 +8,7 @@
 | 接手项目、看现在做到哪里 | [STATUS](../STATUS.md) | 当前版本、已验证范围、未闭合边界 |
 | 决定下一步做什么 | [ROADMAP](../ROADMAP.md) | 待办与优先级，不重复已完成版本史 |
 | 改代码、跑测试、找目录 | [开发说明](development.md) | 工具链、目录地图、产物位置 |
+| 实施统一版合并 | [统一开发任务书](UNIFIED_DEVELOPMENT_HANDBOOK.md) | 分阶段施工单、安全红线、部署验收与回滚 |
 | 准备发布 | [发布清单](release-verification.md) | 发布流程与检查项 |
 | 查某版改了什么 | [CHANGELOG](../CHANGELOG.md) | 已完成的版本变化 |
 
