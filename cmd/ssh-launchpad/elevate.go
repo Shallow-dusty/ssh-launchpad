@@ -28,6 +28,12 @@ func executeElevatedRequest(profile launchpad.Profile, options launchpad.ApplyOp
 		return false, launchpad.ExitNeedsElevation, err
 	}
 	request := elevationprotocol.NewRequest(profile, options, responsePath, "", string(lang))
+	if windows {
+		request.WindowsTarget, err = launchpad.CurrentWindowsTarget()
+		if err != nil {
+			return false, launchpad.ExitNeedsElevation, err
+		}
+	}
 	requestPath := filepath.Join(directory, "request.json")
 	digest, err := elevationprotocol.WriteRequest(requestPath, request)
 	if err != nil {

@@ -145,6 +145,17 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 			report.Results = append(report.Results, result)
 			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
 		}
+		msi := isMSIAction(plan.Platform, command, action)
+		if msi {
+			if err := verifyStagedMSI(ctx, runner, command[0], action.Params["msiPublisher"]); err != nil {
+				cleanupArtifact()
+				result.Status = "not-started"
+				result.Error = err.Error()
+				result.Finished = time.Now().UTC()
+				report.Results = append(report.Results, result)
+				return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
+			}
+		}
 		if action.SelfCutRisk && opts.ScheduleRisky {
 			delay := e.Delay
 			if delay == nil {
@@ -169,7 +180,11 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		}
 		completed = append(completed, action) // includes partially executed actions
 		var buffer safeBuffer
-		err = runner.Run(ctx, command, &buffer)
+		if msi {
+			result.RebootRequired, err = e.runWindowsMSI(ctx, runner, command, &buffer)
+		} else {
+			err = runner.Run(ctx, command, &buffer)
+		}
 		cleanupArtifact()
 		result.Output = buffer.String()
 		if action.Operation == "authenticate_tailscale" {
@@ -189,6 +204,11 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		}
 		result.Status = "completed"
 		report.Results = append(report.Results, result)
+		if result.RebootRequired {
+			const message = "Windows Installer reported that a restart is required; restart when safe and run Check again."
+			report.Warnings = append(report.Warnings, message)
+			e.emit(StageApply, action.ID, "reboot_required", message, &report)
+		}
 		e.emit(StageApply, action.ID, "completed", result.Status, &report)
 		journal.Results = report.Results
 		if err := writeJournalAtomic(journalPath, &journal); err != nil {

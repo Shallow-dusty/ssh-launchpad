@@ -106,17 +106,33 @@ func (e *Engine) Verify(ctx context.Context, profile Profile) (Report, error) {
 	}
 	plan := e.Planner.Build(profile, snapshot)
 	report.Plan = &plan
-	report.Finished = time.Now().UTC()
+	report.Warnings = append(report.Warnings, plan.Warnings...)
 	if !plan.NoChanges || len(plan.Blockers) > 0 {
-		report.ExitCode = ExitVerificationFailed
-		report.ReasonCode = ReasonVerificationFailed
-		report.Error = "Verification found remaining drift."
+		message := "Verification found remaining drift."
 		if len(plan.Blockers) > 0 {
-			report.Error = "Verification is blocked: " + strings.Join(plan.Blockers, " ")
+			message = "Verification is blocked: " + strings.Join(plan.Blockers, " ")
 		}
-		report.Warnings = append(report.Warnings, plan.Warnings...)
-		return report, errors.New(report.Error)
+		return finishReportError(report, ExitVerificationFailed, errors.New(message))
 	}
+	if profile.SSH.Enabled && snapshot.Platform == PlatformWindows &&
+		(!snapshot.SSHService.ListenerChecked || !snapshot.SSHService.ListenerOwned || snapshot.SSHService.ProcessID <= 0) {
+		return finishReportError(report, ExitVerificationFailed, errors.New("Verification could not attribute the SSH port's listening sockets to the registered sshd service PID."))
+	}
+	report.Connection, err = verifiedConnection(profile, snapshot)
+	if err != nil {
+		return finishReportError(report, ExitVerificationFailed, err)
+	}
+	if profile.SSH.Enabled {
+		switch profile.firewallPolicy() {
+		case FirewallNone:
+			report.FirewallConfidence = FirewallUnmanaged
+		case FirewallScopedAssist:
+			report.FirewallConfidence = FirewallScopedForeignPreserved
+		case FirewallStrict:
+			report.FirewallConfidence = FirewallStrictScoped
+		}
+	}
+	report.Finished = time.Now().UTC()
 	report.Success = true
 	report.ExitCode = ExitOK
 	return report, nil

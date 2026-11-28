@@ -44,11 +44,13 @@ ssh:
   port: ${profile.ssh.port}
   ${list("publicKeys", profile.ssh.publicKeys)}
   passwordAuthentication: ${profile.ssh.passwordAuthentication}
+  adminAccessMode: ${scalar(profile.ssh.adminAccessMode)}
 transport:
   mode: ${scalar(profile.transport.mode)}
   install: ${profile.transport.install}
 exposure:
   mode: ${scalar(profile.exposure.mode)}
+  firewallPolicy: ${scalar(profile.exposure.firewallPolicy)}
   ${list("customCidrs", profile.exposure.customCidrs)}
 download:
   strategy: ${scalar(profile.download.strategy)}
@@ -75,7 +77,10 @@ ${labelBlock}
 
 export function redactReport(report: Report): Report {
   const redacted = redactValue(structuredClone(report)) as Report;
+  delete redacted.connection;
   if (redacted.snapshot) {
+    delete redacted.snapshot.hostKeys;
+    delete redacted.snapshot.firewall.inventory;
     redacted.snapshot.hostname = "<redacted-host>";
     redacted.snapshot.targetUser = "<redacted-user>";
     if (redacted.snapshot.tailscale.ip) redacted.snapshot.tailscale.ip = "<redacted-ip>";

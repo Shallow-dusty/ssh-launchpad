@@ -3,7 +3,9 @@
 Requirements: Go 1.26.9+ (the security minimum in `go.mod`), Node 22+ (CI uses 24), pnpm 10+, and installed
 Playwright Chromium. Full checks also require ShellCheck on Unix or Pester
 5.7.1+ with PowerShell 7 on Windows. Wails 2.13/NSIS are needed only for
-native desktop/installer builds.
+native desktop/installer builds. Windows-generated script syntax uses
+Windows PowerShell 5.1 in the native Go suite; when `pwsh` is available on
+Unix the same generated scripts also receive a parser-only check there.
 
 ```text
 pnpm --dir frontend install --frozen-lockfile

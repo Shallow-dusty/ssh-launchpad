@@ -170,12 +170,15 @@ func runStage(stage launchpad.Stage, args []string, options globalOptions) int {
 }
 
 func executeStage(stage launchpad.Stage, profile launchpad.Profile, options launchpad.ApplyOptions, showEvents bool) (launchpad.Report, error) {
+	return executeStageWithContext(context.Background(), stage, profile, options, showEvents)
+}
+
+func executeStageWithContext(ctx context.Context, stage launchpad.Stage, profile launchpad.Profile, options launchpad.ApplyOptions, showEvents bool) (launchpad.Report, error) {
 	engine := launchpad.NewEngine(func(event launchpad.Event) {
 		if showEvents {
 			fmt.Fprintf(os.Stderr, "%s %s\n", glyph("*", "•"), localEvent(event))
 		}
 	})
-	ctx := context.Background()
 	var report launchpad.Report
 	var stageErr error
 	switch stage {
@@ -214,7 +217,8 @@ func runElevatedApply(args []string) int {
 	if request.Operation == launchpad.StageRollback {
 		report, runErr = (launchpad.Executor{}).RollbackVerified(context.Background(), request.JournalPath, request.JournalDigest)
 	} else {
-		report, runErr = executeStage(launchpad.StageApply, request.Profile, request.Options, false)
+		ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
+		report, runErr = executeStageWithContext(ctx, launchpad.StageApply, request.Profile, request.Options, false)
 	}
 	response := elevationprotocol.Response{Report: report}
 	if runErr != nil {

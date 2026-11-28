@@ -30,7 +30,10 @@ func RedactReport(report Report) Report {
 	if json.Unmarshal(clean, &redacted) != nil {
 		return report
 	}
+	redacted.Connection = nil
 	if redacted.Snapshot != nil {
+		redacted.Snapshot.HostKeys = nil
+		redacted.Snapshot.Firewall.Inventory = nil
 		redacted.Snapshot.Hostname = "<redacted-host>"
 		if redacted.Snapshot.TargetUser != "" {
 			redacted.Snapshot.TargetUser = "<redacted-user>"
@@ -41,8 +44,10 @@ func RedactReport(report Report) Report {
 	}
 	if redacted.Plan != nil {
 		for index := range redacted.Plan.Actions {
-			if redacted.Plan.Actions[index].Operation == "configure_keys" {
-				redacted.Plan.Actions[index].Command = []string{"<redacted-key-install-command>"}
+			switch redacted.Plan.Actions[index].Operation {
+			case "configure_keys", "configure_sshd":
+				redacted.Plan.Actions[index].Command = []string{"<redacted-ssh-configuration-command>"}
+				redacted.Plan.Actions[index].RollbackCommand = nil
 			}
 		}
 	}

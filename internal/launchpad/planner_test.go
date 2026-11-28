@@ -169,7 +169,11 @@ func TestPlannerSupportsAllDeclaredPlatforms(t *testing.T) {
 		s := healthySnapshot(platform)
 		s.SSHServer = Capability{}
 		plan := (Planner{}).Build(p, s)
-		if len(plan.Actions) == 0 {
+		if platform == PlatformMacOS {
+			if len(plan.Blockers) == 0 {
+				t.Error("missing built-in macOS OpenSSH must ask the operator to restore the system component")
+			}
+		} else if len(plan.Actions) == 0 {
 			t.Errorf("%s produced no install plan", platform)
 		}
 	}

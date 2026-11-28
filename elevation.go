@@ -111,7 +111,8 @@ func runElevatedHelper(args []string) int {
 	if request.Operation == launchpad.StageRollback {
 		report, applyErr = engine.Executor.RollbackVerified(context.Background(), request.JournalPath, request.JournalDigest)
 	} else {
-		report, applyErr = engine.Apply(context.Background(), request.Profile, request.Options)
+		ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
+		report, applyErr = engine.Apply(ctx, request.Profile, request.Options)
 	}
 	response := elevationprotocol.Response{Report: report}
 	if applyErr != nil {

@@ -1,6 +1,9 @@
 package launchpad
 
-import ()
+import (
+	"path/filepath"
+	"strings"
+)
 
 // repairSSHInstallAction restores a Windows OpenSSH Server installation whose
 // sshd executable has gone missing (typically quarantined by antivirus)
@@ -16,7 +19,11 @@ func repairSSHInstallAction(profile Profile, snapshot Snapshot) Action {
 		a.Command = nil
 		return a
 	}
-	a.Command = psCommand(`$ErrorActionPreference='Stop'; $n='OpenSSH.Server~~~~0.0.1.0'; Stop-Service sshd -Force -ErrorAction SilentlyContinue; $c=Get-WindowsCapability -Online -Name $n -ErrorAction Stop; if($c.State -ne 'Installed'){throw 'sshd.exe is missing but OpenSSH Server is not a Windows capability; rerun the original OpenSSH installer or the offline payload instead'}; Write-Progress -Activity 'OpenSSH Server repair' -Status 'Removing broken capability'; Remove-WindowsCapability -Online -Name $n | Out-Null; Write-Progress -Activity 'OpenSSH Server repair' -Status 'Reinstalling'; Add-WindowsCapability -Online -Name $n | Out-Null`)
+	if snapshot.SSHServer.Path != "" && !strings.HasSuffix(strings.ToLower(strings.ReplaceAll(snapshot.SSHServer.Path, "/", "\\")), `\system32\openssh\sshd.exe`) {
+		a.Reason = "The registered executable is from the Win32-OpenSSH MSI, not the Windows capability. Repair it with its verified original MSI before retrying."
+		return a
+	}
+	a.Command = psCommand("$ErrorActionPreference='Stop'; " + windowsSSHBindingGuard(snapshot.SSHService) + `$n='OpenSSH.Server~~~~0.0.1.0'; $c=Get-WindowsCapability -Online -Name $n -ErrorAction Stop; if($c.State -ne 'Installed'){throw 'sshd.exe is missing but OpenSSH Server is not a Windows capability; use its verified original installer instead'}; Stop-Service sshd -Force -ErrorAction SilentlyContinue; Write-Progress -Activity 'OpenSSH Server repair' -Status 'Removing broken capability'; Remove-WindowsCapability -Online -Name $n | Out-Null; Write-Progress -Activity 'OpenSSH Server repair' -Status 'Reinstalling'; Add-WindowsCapability -Online -Name $n | Out-Null`)
 	return a
 }
 
@@ -68,6 +75,10 @@ func installTailscaleAction(profile Profile, snapshot Snapshot) Action {
 			a.Params = map[string]string{
 				"artifactPath":   profile.Download.OfflineBundle,
 				"artifactSHA256": profile.Download.OfflineSHA256,
+			}
+			if strings.EqualFold(filepath.Ext(profile.Download.OfflineBundle), ".msi") {
+				a.Command = []string{profile.Download.OfflineBundle}
+				a.Params["msiPublisher"] = msiPublisherTailscale
 			}
 		} else if snapshot.PackageManager == "winget" {
 			a.Command = []string{"winget.exe", "install", "--id", "Tailscale.Tailscale", "--exact", "--accept-package-agreements", "--accept-source-agreements"}

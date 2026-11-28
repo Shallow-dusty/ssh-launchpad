@@ -45,14 +45,24 @@ execution of every CI/native test. Current candidate evidence is in
   supported inventories**. UFW before/after raw rules and independent
   nftables/iptables rules are not read by the current adapter; such customized
   hosts require external inventory and are not fully validated targets.
-- SSH authentication is probed with the global `sshd -T` dump plus a
-  conservative source-policy inspection. Unsupported `Match` blocks, custom
-  `ListenAddress`, a `Port` inside an included file, recursive includes, or
-  other connection-dependent policy are treated as unchecked and fail closed
-  as plan blockers. The stock Win32-OpenSSH `Match Group administrators` /
-  `administrators_authorized_keys` redirection is the only modeled exception.
-  Extra effective SSH ports also force configuration review instead of being
-  mistaken for convergence on the requested port.
+- Source-policy inspection rejects unmodeled `Match` blocks, custom
+  `ListenAddress`, included `Port` directives and recursive includes. For
+  Windows, `sshd -T -C` evaluates the stock administrator redirection and
+  Launchpad's literal target-user override. Custom service executable paths
+  and custom `-f` configurations block Apply.
+- Windows defaults to `ssh.adminAccessMode: target-user-only`. A local
+  administrator uses their own authorized_keys via a managed `Match User`
+  before the stock group block. `administrators-shared` takes explicit opt-in.
+  The current adapter supports a locally registered profile and an unambiguous
+  local login name, including non-ASCII letters.
+- macOS uses the system Remote Login port 22 and an existing
+  `Include /etc/ssh/sshd_config.d/*`. The managed `99-ssh-launchpad.conf`
+  is restored or removed if syntax/effective policy validation fails. The
+  top-level configuration stays intact. Configure network exposure
+  independently and choose `firewallPolicy: none` for this adapter.
+- `scoped-assist` works with Windows Firewall, active UFW and an active
+  firewalld default zone. Its Verify result describes the scoped rule; use
+  `strict` when you require audited incoming scope.
 - Windows artifacts are unsigned. macOS artifacts are not signed/notarized and
   may require the user to approve the downloaded file in system settings.
 - Linux desktop entry launch depends on the file manager honoring `Terminal=true`

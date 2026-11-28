@@ -71,6 +71,13 @@ Detailed evidence, not duplicate status summaries:
   mutation acceptance was performed. Source responsibilities are in
   [development](docs/development.md#source-responsibilities).
 
+## Unified v1.0 engine integration
+
+M1 adds service-bound Windows SSH probes, initiating-user UAC authorization,
+three firewall policies, macOS drop-in recovery and SSH connection handoff.
+The [engine contract](docs/architecture.md#firewall-policy) and
+[platform support](docs/platform-support.md) describe the supported paths.
+
 ## Open validation and product limits
 
 - Unelevated Windows Apply must still be verified end to end: exit 4
@@ -82,8 +89,9 @@ Detailed evidence, not duplicate status summaries:
 - Winget-less Windows hosts cannot use one global download strategy for both
   OpenSSH capability installation and offline Tailscale installation; the first
   round used two stages.
-- UFW custom raw rules are not inventoried. Third-party broad firewall rules
-  can admit access beyond this tool's managed scopes; the plan warns.
+- UFW custom raw rules are outside the supported audit. Strict mode blocks
+  on visible foreign broad rules; scoped-assist preserves them and reports
+  only scoped-rule confidence.
 - Rollback is fail-fast and only covers reversible actions. A failed recovery
   stops the chain and requires journal review; software installation and
   Tailnet membership may remain.

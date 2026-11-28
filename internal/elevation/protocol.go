@@ -27,15 +27,16 @@ const (
 var ErrCancelled = errors.New("elevation request cancelled")
 
 type Request struct {
-	Operation     launchpad.Stage        `json:"operation,omitempty"`
-	JournalPath   string                 `json:"journalPath,omitempty"`
-	JournalDigest string                 `json:"journalDigest,omitempty"`
-	SchemaVersion int                    `json:"schemaVersion"`
-	Profile       launchpad.Profile      `json:"profile"`
-	Options       launchpad.ApplyOptions `json:"options"`
-	ResponsePath  string                 `json:"responsePath"`
-	EventsPath    string                 `json:"eventsPath,omitempty"`
-	Language      string                 `json:"language,omitempty"`
+	Operation     launchpad.Stage          `json:"operation,omitempty"`
+	JournalPath   string                   `json:"journalPath,omitempty"`
+	JournalDigest string                   `json:"journalDigest,omitempty"`
+	SchemaVersion int                      `json:"schemaVersion"`
+	Profile       launchpad.Profile        `json:"profile"`
+	Options       launchpad.ApplyOptions   `json:"options"`
+	ResponsePath  string                   `json:"responsePath"`
+	EventsPath    string                   `json:"eventsPath,omitempty"`
+	Language      string                   `json:"language,omitempty"`
+	WindowsTarget *launchpad.WindowsTarget `json:"windowsTarget,omitempty"`
 }
 
 type Response struct {
@@ -158,6 +159,11 @@ func validateRequest(request Request) error {
 	}
 	if request.Operation != "" && request.Operation != launchpad.StageApply {
 		return errors.New("unsupported elevation operation")
+	}
+	if request.WindowsTarget != nil {
+		if err := request.WindowsTarget.Validate(); err != nil {
+			return err
+		}
 	}
 	planDigest := strings.TrimSpace(request.Options.ExpectedPlanDigest)
 	if decoded, err := hex.DecodeString(planDigest); err != nil || len(decoded) != sha256.Size {

@@ -69,6 +69,32 @@ func TestConsumeRequestRemovesCredentialBearingFile(t *testing.T) {
 	}
 }
 
+func TestElevationRequestBindsInitiatingWindowsSID(t *testing.T) {
+	directory := t.TempDir()
+	request := NewRequest(launchpad.DefaultProfile(), confirmedApplyOptions(), filepath.Join(directory, "response.json"), "", "en")
+	request.WindowsTarget = &launchpad.WindowsTarget{SID: "S-1-5-21-1000-1001-1002-1003"}
+	path := filepath.Join(directory, "request.json")
+	digest, err := WriteRequest(path, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := VerifyRequest(path, digest)
+	if err != nil || verified.WindowsTarget == nil || *verified.WindowsTarget != *request.WindowsTarget {
+		t.Fatalf("the verified request lost the initiating user: %+v %v", verified.WindowsTarget, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(data), "1003", "9999", 1)
+	if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyRequest(path, digest); err == nil {
+		t.Fatal("elevation accepted a different target account after review")
+	}
+}
+
 func TestElevationRequestRequiresReviewedPlanDigest(t *testing.T) {
 	directory := t.TempDir()
 	responsePath := filepath.Join(directory, "response.json")

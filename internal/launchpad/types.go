@@ -56,11 +56,35 @@ type TargetProfile struct {
 	WSL      bool     `json:"wsl,omitempty" yaml:"wsl,omitempty"`
 }
 
+type AdminAccessMode string
+
+const (
+	AdminTargetUserOnly AdminAccessMode = "target-user-only"
+	AdminShared         AdminAccessMode = "administrators-shared"
+)
+
+type FirewallPolicy string
+
+const (
+	FirewallStrict       FirewallPolicy = "strict"
+	FirewallScopedAssist FirewallPolicy = "scoped-assist"
+	FirewallNone         FirewallPolicy = "none"
+)
+
+type FirewallConfidence string
+
+const (
+	FirewallStrictScoped           FirewallConfidence = "strict_scoped"
+	FirewallScopedForeignPreserved FirewallConfidence = "scoped_rule_only_foreign_preserved"
+	FirewallUnmanaged              FirewallConfidence = "unmanaged_by_request"
+)
+
 type SSHProfile struct {
-	Enabled                bool     `json:"enabled" yaml:"enabled"`
-	Port                   int      `json:"port" yaml:"port"`
-	PublicKeys             []string `json:"publicKeys" yaml:"publicKeys,omitempty"`
-	PasswordAuthentication bool     `json:"passwordAuthentication" yaml:"passwordAuthentication"`
+	AdminAccessMode        AdminAccessMode `json:"adminAccessMode,omitempty" yaml:"adminAccessMode,omitempty"`
+	Enabled                bool            `json:"enabled" yaml:"enabled"`
+	Port                   int             `json:"port" yaml:"port"`
+	PublicKeys             []string        `json:"publicKeys" yaml:"publicKeys,omitempty"`
+	PasswordAuthentication bool            `json:"passwordAuthentication" yaml:"passwordAuthentication"`
 }
 
 type TransportProfile struct {
@@ -74,8 +98,9 @@ type TransportProfile struct {
 }
 
 type ExposureProfile struct {
-	Mode        string   `json:"mode" yaml:"mode"`
-	CustomCIDRs []string `json:"customCidrs" yaml:"customCidrs,omitempty"`
+	FirewallPolicy FirewallPolicy `json:"firewallPolicy,omitempty" yaml:"firewallPolicy,omitempty"`
+	Mode           string         `json:"mode" yaml:"mode"`
+	CustomCIDRs    []string       `json:"customCidrs" yaml:"customCidrs,omitempty"`
 }
 
 type DownloadProfile struct {
@@ -103,22 +128,27 @@ type AdvancedProfile struct {
 }
 
 type Snapshot struct {
-	Timestamp                       time.Time      `json:"timestamp"`
-	Platform                        Platform       `json:"platform"`
-	Arch                            string         `json:"arch"`
-	Hostname                        string         `json:"hostname"`
-	TargetUser                      string         `json:"targetUser,omitempty"`
-	TargetUserIsAdmin               bool           `json:"targetUserIsAdmin"`
-	IsAdministrator                 bool           `json:"isAdministrator"`
-	SessionTransport                string         `json:"sessionTransport"`
-	PackageManager                  string         `json:"packageManager,omitempty"`
-	SSHClient                       Capability     `json:"sshClient"`
-	SSHServer                       Capability     `json:"sshServer"`
-	SSHService                      ServiceState   `json:"sshService"`
-	SSHPort                         int            `json:"sshPort,omitempty"`
-	SSHPorts                        []int          `json:"sshPorts,omitempty"`
-	SSHPolicyError                  string         `json:"sshPolicyError,omitempty"`
-	SSHPolicyNotInitialized         bool           `json:"sshPolicyNotInitialized,omitempty"`
+	Timestamp                       time.Time    `json:"timestamp"`
+	Platform                        Platform     `json:"platform"`
+	Arch                            string       `json:"arch"`
+	Hostname                        string       `json:"hostname"`
+	TargetUser                      string       `json:"targetUser,omitempty"`
+	TargetUserIsAdmin               bool         `json:"targetUserIsAdmin"`
+	IsAdministrator                 bool         `json:"isAdministrator"`
+	SessionTransport                string       `json:"sessionTransport"`
+	PackageManager                  string       `json:"packageManager,omitempty"`
+	SSHClient                       Capability   `json:"sshClient"`
+	SSHServer                       Capability   `json:"sshServer"`
+	SSHService                      ServiceState `json:"sshService"`
+	SSHPort                         int          `json:"sshPort,omitempty"`
+	SSHPorts                        []int        `json:"sshPorts,omitempty"`
+	SSHPolicyError                  string       `json:"sshPolicyError,omitempty"`
+	SSHPolicyNotInitialized         bool         `json:"sshPolicyNotInitialized,omitempty"`
+	SSHAdminScopeDrift              bool         `json:"sshAdminScopeDrift,omitempty"`
+	HostKeys                        []HostKey    `json:"hostKeys,omitempty"`
+	windowsTarget                   *resolvedWindowsTarget
+	windowsStockAdminMatch          bool
+	windowsManagedAdminTarget       string
 	SSHConfigValid                  bool           `json:"sshConfigValid"`
 	SSHAuthenticationChecked        bool           `json:"sshAuthenticationChecked"`
 	SSHPasswordAuthentication       bool           `json:"sshPasswordAuthentication"`
@@ -149,25 +179,51 @@ type Capability struct {
 }
 
 type ServiceState struct {
-	Name        string `json:"name,omitempty"`
-	Installed   bool   `json:"installed"`
-	Running     bool   `json:"running"`
-	StartPolicy string `json:"startPolicy,omitempty"`
+	Name             string `json:"name,omitempty"`
+	Installed        bool   `json:"installed"`
+	Running          bool   `json:"running"`
+	StartPolicy      string `json:"startPolicy,omitempty"`
+	PathName         string `json:"pathName,omitempty"`
+	ConfigPath       string `json:"configPath,omitempty"`
+	ProcessID        int    `json:"processId,omitempty"`
+	ListenerChecked  bool   `json:"listenerChecked,omitempty"`
+	ListenerConflict bool   `json:"listenerConflict,omitempty"`
+	ListenerOwned    bool   `json:"listenerOwned,omitempty"`
+	BindingError     string `json:"bindingError,omitempty"`
+}
+
+type FirewallRuleEvidence struct {
+	Name         string `json:"name"`
+	DisplayName  string `json:"displayName,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	ExactPort    bool   `json:"exactPort,omitempty"`
+	Program      string `json:"program,omitempty"`
+	Package      string `json:"package,omitempty"`
+	Service      string `json:"service,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
+	LocalPort    string `json:"localPort,omitempty"`
+	PolicySource string `json:"policySource,omitempty"`
+	Leftover     bool   `json:"managedLeftover,omitempty"`
 }
 
 type FirewallState struct {
-	Checked              bool     `json:"checked"`
-	Enabled              bool     `json:"enabled"`
-	Provider             string   `json:"provider,omitempty"`
-	Ports                []int    `json:"ports,omitempty"`
-	Scopes               []string `json:"scopes,omitempty"`
-	ManagedScopes        []string `json:"managedScopes,omitempty"`
-	BroadExposure        bool     `json:"broadExposure"`
-	ConflictingRules     []string `json:"conflictingRules,omitempty"`
-	UnresolvedBroadRules []string `json:"unresolvedBroadRules,omitempty"`
-	PortRangeRules       []string `json:"portRangeRules,omitempty"`
-	ThirdPartyBroadRules []string `json:"thirdPartyBroadRules,omitempty"`
-	StaleManagedRules    []string `json:"staleManagedRules,omitempty"`
+	Checked              bool                   `json:"checked"`
+	Enabled              bool                   `json:"enabled"`
+	Provider             string                 `json:"provider,omitempty"`
+	Ports                []int                  `json:"ports,omitempty"`
+	Scopes               []string               `json:"scopes,omitempty"`
+	ManagedScopes        []string               `json:"managedScopes,omitempty"`
+	ForeignScopes        []string               `json:"foreignScopes,omitempty"`
+	ManagedConflict      bool                   `json:"managedConflict,omitempty"`
+	Inventory            []FirewallRuleEvidence `json:"inventory,omitempty"`
+	InventoryError       string                 `json:"inventoryError,omitempty"`
+	PartialScopes        []string               `json:"partialScopes,omitempty"`
+	BroadExposure        bool                   `json:"broadExposure"`
+	ConflictingRules     []string               `json:"conflictingRules,omitempty"`
+	UnresolvedBroadRules []string               `json:"unresolvedBroadRules,omitempty"`
+	PortRangeRules       []string               `json:"portRangeRules,omitempty"`
+	ThirdPartyBroadRules []string               `json:"thirdPartyBroadRules,omitempty"`
+	StaleManagedRules    []string               `json:"staleManagedRules,omitempty"`
 }
 
 type TransportState struct {
@@ -224,12 +280,13 @@ type Event struct {
 }
 
 type ActionResult struct {
-	ActionID string    `json:"actionId"`
-	Status   string    `json:"status"`
-	Started  time.Time `json:"started"`
-	Finished time.Time `json:"finished"`
-	Output   string    `json:"output,omitempty"`
-	Error    string    `json:"error,omitempty"`
+	ActionID       string    `json:"actionId"`
+	Status         string    `json:"status"`
+	Started        time.Time `json:"started"`
+	Finished       time.Time `json:"finished"`
+	Output         string    `json:"output,omitempty"`
+	Error          string    `json:"error,omitempty"`
+	RebootRequired bool      `json:"rebootRequired,omitempty"`
 }
 
 // FailureReason is optional diagnostic metadata. Exit codes and schema version
@@ -252,23 +309,25 @@ const (
 )
 
 type Report struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	Version       string         `json:"version"`
-	ID            string         `json:"id"`
-	Stage         Stage          `json:"stage"`
-	Started       time.Time      `json:"started"`
-	Finished      time.Time      `json:"finished"`
-	Success       bool           `json:"success"`
-	ExitCode      int            `json:"exitCode"`
-	ProfileName   string         `json:"profileName"`
-	Snapshot      *Snapshot      `json:"snapshot,omitempty"`
-	Plan          *Plan          `json:"plan,omitempty"`
-	Results       []ActionResult `json:"results,omitempty"`
-	Events        []Event        `json:"events,omitempty"`
-	JournalPath   string         `json:"journalPath,omitempty"`
-	Warnings      []string       `json:"warnings,omitempty"`
-	Error         string         `json:"error,omitempty"`
-	ReasonCode    FailureReason  `json:"reasonCode,omitempty"`
+	SchemaVersion      int                `json:"schemaVersion"`
+	Version            string             `json:"version"`
+	ID                 string             `json:"id"`
+	Stage              Stage              `json:"stage"`
+	Started            time.Time          `json:"started"`
+	Finished           time.Time          `json:"finished"`
+	Success            bool               `json:"success"`
+	ExitCode           int                `json:"exitCode"`
+	ProfileName        string             `json:"profileName"`
+	Snapshot           *Snapshot          `json:"snapshot,omitempty"`
+	Plan               *Plan              `json:"plan,omitempty"`
+	Results            []ActionResult     `json:"results,omitempty"`
+	Events             []Event            `json:"events,omitempty"`
+	JournalPath        string             `json:"journalPath,omitempty"`
+	Warnings           []string           `json:"warnings,omitempty"`
+	Error              string             `json:"error,omitempty"`
+	ReasonCode         FailureReason      `json:"reasonCode,omitempty"`
+	FirewallConfidence FirewallConfidence `json:"firewallConfidence,omitempty"`
+	Connection         *ConnectionInfo    `json:"connection,omitempty"`
 }
 
 type Journal struct {
