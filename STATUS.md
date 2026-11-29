@@ -9,9 +9,9 @@ real-host or remote CI evidence.
 | Item | Recorded state |
 | --- | --- |
 | Published release | [v0.2.5](https://github.com/Shallow-dusty/ssh-launchpad/releases/tag/v0.2.5) |
-| Source version | **v0.2.6 candidate**, not tagged or published in this baseline |
-| Unified development | `VERSION` tracks the `1.0.0-alpha.1` integration line (M0–M4). Existing 0.2.6 build metadata stays intact until M5 aligns the packaging for 1.0.0; tag/publish only after release gates. |
-| Last recorded green CI | Run `34736001130`, commit `68ee28f`; all eight jobs passed. This is not proof of CI on later commits. |
+| Source version | **Unified v1.0.0 candidate**; not tagged or published |
+| Version contract | `VERSION`, CLI, Studio and release packaging use the same candidate version |
+| Prior acceptance | CI run `34736001130` belongs to the earlier v0.2.6 line; the Unified candidate uses its own three-platform release matrix |
 | Real-machine acceptance | One disposable Azure Windows Server 2022 round, 2026-09-15/16; details below |
 
 ## What the product does
@@ -91,6 +91,11 @@ M4 adds [host/join/revoke and stdio MCP](docs/agent-contract.md), with
 manual or OAuth-backed tickets and an exact-session recovery manifest. The
 integrated flow is exercised against a local dual-listener Hub with mock
 platform commands and a synthetic OAuth server.
+
+M5 integrates the Studio access-code flow, component selection and revoke.
+Release inputs include six portable platforms, Windows x64 Studio,
+Linux Hub binaries and a multi-arch image, and verified installers with
+Homebrew/Scoop manifests. See the [release checklist](docs/release-verification.md).
 
 ## Open validation and product limits
 

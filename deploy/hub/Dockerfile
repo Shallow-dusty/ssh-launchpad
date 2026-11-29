@@ -1,10 +1,12 @@
 # Build with the repository root as the Docker context.
-FROM golang:1.26.11-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY internal/ internal/
 COPY cmd/ssh-launchpad-hub/ cmd/ssh-launchpad-hub/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ssh-launchpad-hub ./cmd/ssh-launchpad-hub && \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/ssh-launchpad-hub ./cmd/ssh-launchpad-hub && \
     mkdir /out/data && chown 65532:65532 /out/data && chmod 0700 /out/data
 
 FROM scratch

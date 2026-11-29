@@ -63,6 +63,15 @@ func makeHumanAction(platform Platform, code HumanActionCode, session string) *H
 	return action
 }
 
+func ApplyPermissionReport(report Report, session string) (Report, error) {
+	platform := detectPlatform()
+	code := UnixSudoRequired
+	if platform == PlatformWindows {
+		code = WindowsUACRequired
+	}
+	return humanActionReport(report, makeHumanAction(platform, code, session))
+}
+
 func humanActionReport(report Report, action *HumanAction) (Report, error) {
 	report.HumanAction = action
 	report.ReasonCode = ReasonNeedsHumanAction

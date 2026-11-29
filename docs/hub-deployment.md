@@ -47,9 +47,34 @@ all new events and artifacts still go to `--data`. Provide historical access
 through a read-only copy or a narrowly scoped read-only mount. Do not change
 the old service account's access to its original state.
 
-Back up the current reverse-proxy config, old log service unit and old binary
-before switching services. Use `caddy validate` on the candidate before any
-reload. Accept the switch only after private health, encrypted single-use
-redemption, public isolation, event/artifact SHA-256 readback, and health of
-every existing site pass. On failure, restore the saved Caddy config and
-reload it, stop and disable the new Hub, and start the previous service.
+## Upgrade an existing Tailnet log receiver
+
+1. After code acceptance, inventory the old unit, active listeners,
+   `tailscale serve status`, and the Caddy unit's actual configuration path.
+   Record health for every existing HTTPS site; choose a single approved
+   public Ticket domain and check for path collisions.
+2. Back up the active Caddy configuration, old systemd unit and old binary in a
+   timestamped directory such as `/var/backups/ssh-launchpad-hub-YYYYMMDDTHHMMSSZ/`.
+   Record the old service's active/enabled states and the file checksums. Leave
+   the old data directory in place.
+3. Build and checksum the binary before transfer:
+   ```sh
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' \
+     -o build/bin/ssh-launchpad-hub-linux-amd64 ./cmd/ssh-launchpad-hub
+   ```
+   Install it at the path in the sample unit, stop the old receiver, and
+   start the new unit. Preserve the existing Tailnet HTTPS 8443 target at
+   `http://127.0.0.1:18765`; when it already points there, leave Serve
+   untouched. Confirm both actual bind addresses before changing Caddy.
+4. Add only the example `/t/*` block inside the selected HTTPS site. Run
+   `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` (use the
+   discovered path), then reload Caddy. Keep other routes unchanged.
+5. Confirm private `/healthz`, create an encrypted synthetic ticket privately,
+   redeem and decrypt it through the public origin, then POST again for 410.
+   Exercise public `/sessions`, `/events` and `/artifacts` and confirm that none
+   reach Hub management. POST a synthetic private event, PUT and GET an
+   artifact, and compare SHA-256. Recheck all sites against the baseline.
+6. If any deployment or acceptance check fails, restore the saved Caddy
+   config and its permissions, validate and reload it, stop/disable the new
+   Hub, start the old receiver and recheck its service and sites. Restore
+   the old enabled state. Keep the backups and both data directories.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
@@ -21,6 +22,10 @@ func TestReleaseVersionConsistency(t *testing.T) {
 			t.Fatal(err)
 		}
 		return value
+	}
+	version, err := os.ReadFile("VERSION")
+	if err != nil || strings.TrimSpace(string(version)) != launchpad.Version {
+		t.Fatalf("VERSION does not match Go version %s: %v", launchpad.Version, err)
 	}
 	frontend := readJSON(filepath.Join("frontend", "package.json"))
 	if frontend["version"] != launchpad.Version {

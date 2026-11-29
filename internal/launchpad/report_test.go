@@ -57,11 +57,22 @@ func TestDigestAndMutationLockHaveDistinctReasonsButStableExitCodes(t *testing.T
 			t.Fatalf("reason mismatch: %+v %v", report, err)
 		}
 	}
-	_, release, err := mutationContext(context.Background())
-	if err != nil {
+	// Win32 mutexes are reentrant on their owner thread. Hold the lock
+	// in a competing goroutine to exercise the same failure on all OSes.
+	locked, done, unlocked := make(chan error, 1), make(chan struct{}), make(chan struct{})
+	defer func() { close(done); <-unlocked }()
+	go func() {
+		defer close(unlocked)
+		_, release, err := mutationContext(context.Background())
+		locked <- err
+		if err == nil {
+			<-done
+			release()
+		}
+	}()
+	if err := <-locked; err != nil {
 		t.Fatal(err)
 	}
-	defer release()
 	report, err := engine.Apply(context.Background(), profile, ApplyOptions{})
 	if err == nil || report.ExitCode != ExitConfirmationRequired || report.ReasonCode != ReasonMutationBusy {
 		t.Fatalf("busy lock was mistaken for a changed plan: %+v %v", report, err)

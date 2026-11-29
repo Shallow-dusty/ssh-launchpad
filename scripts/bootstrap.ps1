@@ -2,7 +2,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$')]
-    [string]$Version = '0.2.6',
+    [string]$Version = '1.0.0',
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'SSH-Launchpad\bin'),
     [ValidateSet('Official', 'Mirror', 'Proxy', 'Offline', 'Cache')]
     [string]$DownloadStrategy = 'Official',

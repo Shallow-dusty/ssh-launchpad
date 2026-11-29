@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$')]
-    [string]$Version = '0.2.6',
+    [string]$Version = '1.0.0',
     [switch]$IncludeWindowsDesktop
 )
 
@@ -68,12 +68,19 @@ try {
             (New-Object Text.UTF8Encoding($false))
         )
         if ($target.Archive -eq 'zip') {
-            Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $releaseRoot "$assetBase.zip")
+            Compress-Archive -LiteralPath $stage -DestinationPath (Join-Path $releaseRoot "$assetBase.zip")
         }
         else {
             & $tarTool -source $stage -output (Join-Path $releaseRoot "$assetBase.tar.gz")
             if ($LASTEXITCODE -ne 0) { throw "portable tar packaging failed for $name" }
         }
+    }
+    $env:GOOS = 'linux'
+    $env:CGO_ENABLED = '0'
+    foreach ($arch in @('amd64','arm64')) {
+        $env:GOARCH = $arch
+        & go build -trimpath -ldflags '-s -w' -o (Join-Path $releaseRoot "ssh-launchpad-hub_${Version}_linux_${arch}") ./cmd/ssh-launchpad-hub
+        if ($LASTEXITCODE -ne 0) { throw "Hub build failed for $arch" }
     }
 }
 finally {
@@ -102,6 +109,10 @@ if ($IncludeWindowsDesktop) {
     Copy-Item $installer.FullName (Join-Path $releaseRoot "SSH-Launchpad_${Version}_Windows_x64_Installer_UNSIGNED.exe")
 }
 
+Copy-Item scripts/install.sh, scripts/install.ps1 -Destination $releaseRoot
+& node scripts/render-package-manifests.mjs $releaseRoot $Version
+if ($LASTEXITCODE -ne 0) { throw 'Package-manager manifests could not be generated' }
+
 $stagingDirectories = Get-ChildItem -LiteralPath $releaseRoot -Directory
 foreach ($directory in $stagingDirectories) {
     Remove-Item -LiteralPath $directory.FullName -Recurse -Force
@@ -129,5 +140,6 @@ $hashLines = Get-ChildItem -LiteralPath $releaseRoot -File |
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
         "$hash  $($_.Name)"
     }
-$hashLines | Set-Content -LiteralPath (Join-Path $releaseRoot 'checksums.txt') -Encoding ascii
+$hashLines | Set-Content -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS') -Encoding ascii
+Copy-Item -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS') -Destination (Join-Path $releaseRoot 'checksums.txt')
 Write-Host "Release staging ready: $releaseRoot"

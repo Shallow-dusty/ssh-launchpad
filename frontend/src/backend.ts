@@ -5,6 +5,7 @@ import { isNewerVersion, profileToYAML, redactReport, ReportError } from "./mode
 import { defaultProfile, normalizeProfile } from "./profile";
 import type { DesktopBridge, DesktopRequest, ElevatedJob, PersonalCard, Profile, PublicKeyInfo, Report, UpdateInfo } from "./types";
 import { APP_VERSION } from "./version";
+import type { WireDesktopJoinPreview, WireDesktopJoinRequest } from "../../build/contracts/wire-types";
 
 export type JobEvent = NonNullable<ElevatedJob["events"]>[number];
 export interface ApplyObserver {
@@ -17,6 +18,12 @@ export interface ApplyObserver {
 export interface Backend {
   readonly kind: "desktop" | "preview";
   defaultProfile(): Promise<Profile>;
+  componentDefaults(): Promise<string[]>;
+  previewAccessCode(code: string, publicHub: string): Promise<WireDesktopJoinPreview>;
+  resumeAccessSession(id: string): Promise<WireDesktopJoinPreview>;
+  runAccessSession(request: WireDesktopJoinRequest): Promise<Report>;
+  discardAccessCode(token: string): Promise<void>;
+  revokeAccessSession(id: string, confirmed: boolean, logout: boolean): Promise<Report>;
   discoverPublicKeys(): Promise<PublicKeyInfo[]>;
   validatePublicKey(value: string): Promise<void>;
   run(request: DesktopRequest): Promise<Report>;
@@ -40,6 +47,12 @@ export function createBackend(app: DesktopBridge | undefined = window.go?.main?.
     return {
       kind: "desktop",
       defaultProfile: async () => normalizeProfile(await app.DefaultProfile()),
+      componentDefaults: async () => typeof app.ComponentDefaults === "function" ? (await app.ComponentDefaults()).ids ?? [] : [],
+      previewAccessCode: (code, publicHub) => app.PreviewAccessCode(code, publicHub),
+      resumeAccessSession: (id) => app.ResumeAccessSession(id),
+      runAccessSession: (request) => app.RunAccessSession(request),
+      discardAccessCode: (token) => app.DiscardAccessCode(token),
+      revokeAccessSession: (id, confirmed, logout) => app.RevokeAccessSession(id, confirmed, logout),
       discoverPublicKeys: async () => await app.DiscoverPublicKeys() ?? [],
       validatePublicKey: (value) => app.ValidatePublicKey(value),
       run: async (request) => {
@@ -76,9 +89,38 @@ function chooseFile(selector: string): null {
 }
 
 function createPreviewBackend(): Backend {
+  const componentIds = ["openssh", "tailscale", "ssh-hardening", "firewall", "telemetry"];
+  const preview = (): WireDesktopJoinPreview => ({
+    token: "preview-only", sessionId: "preview-session", expiresAt: new Date(Date.now() + 900000).toISOString(),
+    expectedTailnet: "example.test", firewallPolicy: "scoped-assist", components: componentIds,
+    logEndpoints: ["https://private.example.test/events"]
+  });
+  const sampleReport = (stage: "join" | "revoke"): Report => ({
+    id: "preview-" + stage, schemaVersion: 1, version: APP_VERSION, stage, started: new Date().toISOString(),
+    finished: new Date().toISOString(), success: true, exitCode: 0, profileName: "preview",
+    sessionId: "preview-session",
+    ...(stage === "join" ? { connection: { address: "100.64.0.42", port: 22, user: "example",
+      sshCommand: "ssh -p 22 -l example 100.64.0.42", sshConfig: "Host preview\n    HostName 100.64.0.42",
+      hostKeys: [] } } : {})
+  });
   return {
     kind: "preview",
     defaultProfile: async () => structuredClone(defaultProfile),
+    componentDefaults: async () => [...componentIds],
+    previewAccessCode: async (code) => {
+      if (!code.startsWith("slp://") && !code.startsWith("SLP1.")) throw new Error("invalid preview access code");
+      return preview();
+    },
+    resumeAccessSession: async () => preview(),
+    runAccessSession: async (request) => {
+      if (!request.confirmed || request.token !== "preview-only") throw new Error("preview confirmation required");
+      return sampleReport("join");
+    },
+    discardAccessCode: async () => {},
+    revokeAccessSession: async (_id, confirmed) => {
+      if (!confirmed) throw new Error("preview confirmation required");
+      return sampleReport("revoke");
+    },
     discoverPublicKeys: async () => new URLSearchParams(location.search).get("mock") === "no-public-key" ? [] : [mockPublicKey()],
     validatePublicKey: async (key) => {
       // Preview-only shape check. Desktop validation always uses Go's SSH

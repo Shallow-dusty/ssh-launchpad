@@ -1,7 +1,7 @@
 {
   "name": "ssh-launchpad-ui",
   "private": true,
-  "version": "0.2.6",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "go run ../scripts/internal/bridge-types -root .. && vite",

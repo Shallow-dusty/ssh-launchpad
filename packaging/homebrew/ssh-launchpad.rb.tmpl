@@ -1,0 +1,36 @@
+class SshLaunchpad < Formula
+  desc "Consent-based remote SSH assistance with single-use access codes"
+  homepage "https://github.com/Shallow-dusty/ssh-launchpad"
+  version "@VERSION@"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "@MAC_ARM64_URL@"
+      sha256 "@MAC_ARM64_SHA256@"
+    end
+    on_intel do
+      url "@MAC_AMD64_URL@"
+      sha256 "@MAC_AMD64_SHA256@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "@LINUX_ARM64_URL@"
+      sha256 "@LINUX_ARM64_SHA256@"
+    end
+    on_intel do
+      url "@LINUX_AMD64_URL@"
+      sha256 "@LINUX_AMD64_SHA256@"
+    end
+  end
+
+  def install
+    bin.install "ssh-launchpad"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/ssh-launchpad version")
+  end
+end

@@ -13,10 +13,11 @@ import (
 )
 
 type App struct {
-	ctx    context.Context
-	mu     sync.Mutex
-	engine *launchpad.Engine
-	jobs   map[string]*elevatedJobRecord
+	ctx         context.Context
+	mu          sync.Mutex
+	engine      *launchpad.Engine
+	jobs        map[string]*elevatedJobRecord
+	accessCodes map[string]desktopPrepared
 }
 
 type DesktopRequest struct {

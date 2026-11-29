@@ -31,14 +31,15 @@ export function commandsFor(group, platform = process.platform) {
       ["pnpm", "--dir", "frontend", "run", "test:e2e"]
     ];
     case "docs": return [
-      [process.execPath, "--test", "tests/docs-links.test.mjs", "tests/check-runner.test.mjs"],
+      [process.execPath, "--test", "tests/docs-links.test.mjs", "tests/check-runner.test.mjs", "tests/render-package-manifests.test.mjs"],
       [process.execPath, "scripts/check-docs.mjs"]
     ];
     case "scripts": return platform === "win32"
       ? [["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/check-pester.ps1"]]
       : [
-        ["shellcheck", "scripts/bootstrap.sh", "scripts/new-offline-pack.sh", "packaging/launchers/Start SSH Launchpad.command"],
-        ["go", "test", "-p", "1", "./internal/launchpad", "-run", "TestGeneratedUnixCommandSyntaxAndShellCheck", "-count=1"]
+        ["shellcheck", "scripts/bootstrap.sh", "scripts/install.sh", "scripts/new-offline-pack.sh", "packaging/launchers/Start SSH Launchpad.command"],
+        ["go", "test", "-p", "1", "./internal/launchpad", "-run", "TestGeneratedUnixCommandSyntaxAndShellCheck", "-count=1"],
+        [process.execPath, "--test", "tests/install-unix.test.mjs"]
       ];
     case "vuln": return [["go", "run", scannerVersions.govulncheck, "./..."]];
     case "security": return [

@@ -2,6 +2,18 @@
 
 All notable changes are documented here.
 
+## [1.0.0] — Unified candidate
+
+- Added dual-listener Hub, one-use E2E access codes and private progress,
+  artifact readback, manual/OAuth enrollment and session revoke.
+- Added Windows SCM/listener verification, initiating-user authorization,
+  firewall confidence, macOS SSH drop-in rollback and host-key handoff.
+- Added pinned component packages, verified offline cache and structured
+  OS approval statuses.
+- Added Studio access-code review with component selection and scoped revoke.
+- Added checksummed release launchers, Homebrew/Scoop manifests, and
+  static and containerized Linux Hub packages.
+
 ## [0.2.6] - 2026-09-05
 
 ### Code consolidation and security refresh (2026-10-08/09, candidate)

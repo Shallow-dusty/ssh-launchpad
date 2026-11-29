@@ -1,0 +1,19 @@
+{
+  "version": "@VERSION@",
+  "description": "Consent-based remote SSH assistance with single-use access codes",
+  "homepage": "https://github.com/Shallow-dusty/ssh-launchpad",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "@WIN_AMD64_URL@",
+      "hash": "@WIN_AMD64_SHA256@",
+      "extract_dir": "@WIN_AMD64_FOLDER@"
+    },
+    "arm64": {
+      "url": "@WIN_ARM64_URL@",
+      "hash": "@WIN_ARM64_SHA256@",
+      "extract_dir": "@WIN_ARM64_FOLDER@"
+    }
+  },
+  "bin": "ssh-launchpad.exe"
+}

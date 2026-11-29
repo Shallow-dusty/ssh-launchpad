@@ -54,8 +54,9 @@ test("unknown selections fail before executing commands", () => {
 test("CI and release use the same gates and keep scanner pins in one implementation", () => {
   const ci = fs.readFileSync(".github/workflows/ci.yml", "utf8");
   const release = fs.readFileSync(".github/workflows/release.yml", "utf8");
+  assert.ok(ci.includes("node scripts/check.mjs release"));
+  for (const group of ["go", "ui", "docs", "scripts"]) assert.ok(release.includes(`node scripts/check.mjs ${group}`));
   for (const workflow of [ci, release]) {
-    for (const group of ["go", "ui", "docs", "scripts"]) assert.ok(workflow.includes(`node scripts/check.mjs ${group}`), `${group} not shared`);
     assert.doesNotMatch(workflow, /govulncheck@latest|Invoke-Pester -Path tests -CI/);
   }
   assert.ok(ci.includes("node scripts/check.mjs vuln"));

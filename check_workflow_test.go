@@ -26,7 +26,7 @@ func TestSharedChecksAreExecutableWorkflowSteps(t *testing.T) {
 		groups map[string][]string
 	}{
 		{".github/workflows/ci.yml", map[string][]string{
-			"go": {"go", "docs"}, "vuln": {"vuln"}, "scripts": {"scripts"}, "ui": {"ui"}, "hub-container": {"hub-container"},
+			"go": {"release"}, "vuln": {"vuln"}, "scripts": {"scripts"}, "ui": {"ui"}, "hub-container": {"hub-container"},
 		}},
 		{".github/workflows/release.yml", map[string][]string{
 			"quality": {"go", "race", "docs", "scripts", "security"}, "desktop-windows": {"scripts", "ui"},

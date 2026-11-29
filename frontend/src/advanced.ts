@@ -42,6 +42,11 @@ export function createAdvanced(context: ControllerContext, runStage: WizardActio
     onInput("transport-mode", () => { syncTransport(); });
     onInput("exposure-mode", (value) => { state.profile.exposure.mode = value; });
     onInput("download-strategy", (value) => { state.profile.download.strategy = value; });
+    onInput("advanced-firewall", (value) => { state.profile.exposure.firewallPolicy = value as Profile["exposure"]["firewallPolicy"]; });
+    document.querySelectorAll<HTMLInputElement>("[data-advanced-component]").forEach((input) => input.addEventListener("change", () => {
+      state.profile.components = Array.from(document.querySelectorAll<HTMLInputElement>("[data-advanced-component]:checked")).map((item) => item.dataset.advancedComponent!);
+      applied();
+    }));
     onInput("advanced-keys", (value) => {
       state.profile.ssh.publicKeys = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     });
