@@ -41,6 +41,14 @@ func (e *Engine) Check(ctx context.Context, profile Profile) (Report, error) {
 	return report, nil
 }
 
+func (e *Engine) PlanSession(ctx context.Context, profile Profile, sessionID string) (Report, error) {
+	if !ValidSessionID(sessionID) {
+		return finishReportError(newReport(StagePlan, profile.Name, time.Now().UTC()), ExitInvalidProfile, errors.New("invalid session ID"))
+	}
+	profile.sessionID = sessionID
+	return e.Plan(ctx, profile)
+}
+
 func (e *Engine) Plan(ctx context.Context, profile Profile) (Report, error) {
 	started := time.Now().UTC()
 	report := newReport(StagePlan, profile.Name, started)
@@ -67,7 +75,13 @@ func (e *Engine) Apply(ctx context.Context, profile Profile, opts ApplyOptions) 
 		return failedApplyReport(profile.Name, nil, ExitConfirmationRequired, ReasonMutationBusy, lockErr.Error())
 	}
 	defer release()
-	planReport, err := e.Plan(ctx, profile)
+	var planReport Report
+	var err error
+	if opts.SessionID != "" {
+		planReport, err = e.PlanSession(ctx, profile, opts.SessionID)
+	} else {
+		planReport, err = e.Plan(ctx, profile)
+	}
 	if err != nil {
 		return planReport, err
 	}

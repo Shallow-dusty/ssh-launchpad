@@ -85,6 +85,10 @@ var zhMessages = map[string]string{
   ssh-launchpad apply --profile profile.yaml --yes --plan-digest <Plan 中的 digest>
   ssh-launchpad verify --profile profile.yaml
   ssh-launchpad rollback --journal <记录文件>
+  ssh-launchpad host create|wait|verify|close  协助方接入码与连接交付
+  ssh-launchpad join --ticket-stdin --yes     被助方确认接入
+  ssh-launchpad revoke --session <id> --yes   撤销指定会话
+  ssh-launchpad mcp                           启动 stdio MCP
   ssh-launchpad update                        只检查稳定版更新
   ssh-launchpad components list --platform windows/amd64 --json
   ssh-launchpad components cache --components openssh,tailscale --platform windows/amd64 --dir ./offline-cache
@@ -179,6 +183,10 @@ Common commands:
   ssh-launchpad apply --profile profile.yaml --yes --plan-digest <digest from Plan>
   ssh-launchpad verify --profile profile.yaml
   ssh-launchpad rollback --journal <record>
+  ssh-launchpad host create|wait|verify|close  controller assist workflow
+  ssh-launchpad join --ticket-stdin --yes     confirm setup on the target
+  ssh-launchpad revoke --session <id> --yes   remove exactly one session
+  ssh-launchpad mcp                           start the stdio MCP server
   ssh-launchpad update                        check the stable channel only
   ssh-launchpad components list --platform windows/amd64 --json
   ssh-launchpad components cache --components openssh,tailscale --platform windows/amd64 --dir ./offline-cache

@@ -172,6 +172,9 @@ func (p Profile) Validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("unsupported transport.mode %q", p.Transport.Mode))
 	}
+	if v := p.Transport.ExpectedTailnet; v != "" && (p.Transport.Mode != "tailnet" || len(v) > 253 || strings.TrimSpace(v) != v || strings.ContainsAny(v, "\r\n\x00 /")) {
+		errs = append(errs, errors.New("invalid expected Tailnet name"))
+	}
 	if authKey := strings.TrimSpace(p.Transport.AuthKey); authKey != "" {
 		if p.Transport.Mode != "tailnet" {
 			errs = append(errs, errors.New("transport.authKey requires transport.mode tailnet"))

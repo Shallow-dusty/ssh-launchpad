@@ -3,6 +3,7 @@ package launchpad
 import (
 	"encoding/base64"
 	"fmt"
+	"path/filepath"
 	"strconv"
 )
 
@@ -44,9 +45,9 @@ func configureSSHAction(profile Profile, snapshot Snapshot) Action {
 	a.RequiresElevation = true
 	a.Reversible = true
 	a.Command, a.RollbackCommand = configCommands(profile, snapshot)
-	a.Params = map[string]string{"port": strconv.Itoa(profile.SSH.Port), "managedBlock": "SSH-LAUNCHPAD"}
+	a.Params = map[string]string{"port": strconv.Itoa(profile.SSH.Port), "managedBlock": "SSH-LAUNCHPAD", "configPath": configuredSSHPolicyPath(snapshot)}
 	if snapshot.Platform == PlatformMacOS {
-		a.Params["dropInPath"] = "/etc/ssh/sshd_config.d/" + macDropInName
+		a.Params["dropInPath"] = filepath.Join(filepath.Dir(configuredSSHPolicyPath(snapshot)), "sshd_config.d", macDropInName)
 		a.Summary = "Manage key-oriented authentication in the macOS SSH drop-in"
 	}
 	return a

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"runtime"
 	"time"
 
@@ -77,6 +78,24 @@ func run(args []string) int {
 			fmt.Println(tr("upToDate"))
 		}
 		return launchpad.ExitOK
+	}
+	if args[0] == "host" || args[0] == "join" || args[0] == "revoke" || args[0] == "mcp" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		if args[0] == "mcp" {
+			if len(args) != 1 {
+				fmt.Fprintln(os.Stderr, "mcp takes no arguments")
+				return launchpad.ExitInvalidProfile
+			}
+			if err := runMCP(ctx, os.Stdin, os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return launchpad.ExitPartialFailure
+			}
+			return launchpad.ExitOK
+		}
+		interactive := isInteractiveTerminal() && !options.nonInteractive && !options.jsonOnly
+		return runAssist(ctx, args, assistIO{in: os.Stdin, out: os.Stdout, errOut: os.Stderr, json: options.jsonOnly,
+			interactive: interactive, nonInteractive: !interactive})
 	}
 	if args[0] == "components" {
 		return runComponents(context.Background(), args[1:], options.jsonOnly, os.Stdout, os.Stderr)
@@ -240,10 +259,16 @@ func runElevatedApply(args []string) int {
 	}
 	var report launchpad.Report
 	var runErr error
-	if request.Operation == launchpad.StageRollback {
-		report, runErr = (launchpad.Executor{}).RollbackVerified(context.Background(), request.JournalPath, request.JournalDigest)
-	} else {
-		ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
+	ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
+	engine := launchpad.NewEngine(nil)
+	switch request.Operation {
+	case launchpad.StageRollback:
+		report, runErr = engine.Executor.RollbackVerified(ctx, request.JournalPath, request.JournalDigest)
+	case launchpad.StageRevoke:
+		report, runErr = engine.Executor.Revoke(ctx, request.SessionID, *request.Revoke)
+	case launchpad.StageJoin:
+		report, runErr = engine.ApplySession(ctx, request.Profile, request.Options)
+	default:
 		report, runErr = executeStageWithContext(ctx, launchpad.StageApply, request.Profile, request.Options, false)
 	}
 	response := elevationprotocol.Response{Report: report}

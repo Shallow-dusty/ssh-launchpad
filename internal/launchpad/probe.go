@@ -107,6 +107,13 @@ func inspectProbedSSH(ctx context.Context, s *Snapshot, profile Profile) {
 		}
 		s.windowsTarget = target
 		s.TargetUser, s.TargetUserIsAdmin = target.Name, target.Admin
+		if !s.SSHClient.Installed && s.SSHServer.Path != "" && s.SSHService.BindingError == "" {
+			path := filepath.Join(filepath.Dir(s.SSHServer.Path), "ssh.exe")
+			// An MSI can install both programs before the parent PATH is refreshed.
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				s.SSHClient = Capability{Installed: true, Path: path}
+			}
+		}
 	}
 	if !s.SSHServer.Installed || s.SSHService.BindingError != "" ||
 		(s.SSHServer.BinaryExists != nil && !*s.SSHServer.BinaryExists) {
@@ -262,11 +269,16 @@ func probeTailscale(ctx context.Context) TransportState {
 		return TransportState{Installed: true, State: strings.TrimSpace(string(out))}
 	}
 	var raw struct {
-		BackendState string   `json:"BackendState"`
-		TailscaleIPs []string `json:"TailscaleIPs"`
-		Self         struct {
-			Online bool `json:"Online"`
-		} `json:"Self"`
+		BackendState   string   `json:"BackendState"`
+		TailscaleIPs   []string `json:"TailscaleIPs"`
+		CurrentTailnet struct {
+			Name           string
+			MagicDNSSuffix string
+		}
+		Self struct {
+			Online bool
+			ID     string
+		}
 	}
 	if json.Unmarshal(out, &raw) != nil {
 		return TransportState{Installed: true, State: "unknown"}
@@ -275,7 +287,8 @@ func probeTailscale(ctx context.Context) TransportState {
 	if len(raw.TailscaleIPs) > 0 {
 		ip = raw.TailscaleIPs[0]
 	}
-	return TransportState{Installed: true, Online: raw.Self.Online || raw.BackendState == "Running", IP: ip, State: raw.BackendState}
+	return TransportState{Installed: true, Online: raw.BackendState == "Running", IP: ip, State: raw.BackendState,
+		NodeID: raw.Self.ID, Tailnet: raw.CurrentTailnet.Name, MagicDNSSuffix: raw.CurrentTailnet.MagicDNSSuffix}
 }
 
 func probeNetwork(ctx context.Context) NetworkState {

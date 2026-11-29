@@ -25,6 +25,9 @@ func failureReason(stage Stage, code int) FailureReason {
 		if stage == StageRollback {
 			return ReasonRollbackFailed
 		}
+		if stage == StageRevoke {
+			return ReasonRevokeFailed
+		}
 		return ReasonExecutionFailed
 	default:
 		return ""

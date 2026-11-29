@@ -5,13 +5,16 @@ import (
 	"encoding/base32"
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
 
 var alphabet = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
+var domainPart = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 const (
 	idBytes   = 12
@@ -114,6 +117,13 @@ func ParseHubURL(raw string) (*url.URL, error) {
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") ||
 		u.RawPath != "" || (u.Path != "" && u.Path != "/") || strings.Contains(u.Hostname(), "%") {
 		return nil, errors.New("expected an HTTPS Hub origin without credentials, query or fragment")
+	}
+	if _, err := netip.ParseAddr(u.Hostname()); err != nil {
+		for _, label := range strings.Split(strings.TrimSuffix(u.Hostname(), "."), ".") {
+			if !domainPart.MatchString(label) {
+				return nil, errors.New("invalid HTTPS Hub hostname")
+			}
+		}
 	}
 	if strings.HasSuffix(u.Host, ":") {
 		return nil, errors.New("invalid HTTPS Hub port")

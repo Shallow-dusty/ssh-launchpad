@@ -3,12 +3,25 @@ package launchpad
 import (
 	"encoding/base64"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func keyCommands(profile Profile, snapshot Snapshot) ([]string, []string) {
-	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Join(profile.SSH.PublicKeys, "\n") + "\n"))
+	keys := profile.SSH.PublicKeys
+	if profile.sessionID != "" {
+		keys = make([]string, 0, len(profile.SSH.PublicKeys))
+		for _, value := range profile.SSH.PublicKeys {
+			if key, err := parseControllerPublicKey(value); err == nil {
+				raw := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+				keys = append(keys, raw+" "+keyMarker(profile.sessionID))
+			}
+		}
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Join(keys, "\n") + "\n"))
 	suffix := ".ssh-launchpad-" + backupStamp() + ".bak"
 	if snapshot.Platform == PlatformWindows {
 		path := windowsProjectedKeyPath(snapshot)
@@ -45,5 +58,16 @@ func configureKeysAction(profile Profile, snapshot Snapshot) Action {
 	a.Reversible = true
 	a.Command, a.RollbackCommand = keyCommands(profile, snapshot)
 	a.Params = map[string]string{"keyCount": strconv.Itoa(len(profile.SSH.PublicKeys))}
+	if profile.sessionID != "" {
+		a.RequiresElevation = true
+		path, _ := authorizedKeysPath(snapshot)
+		if snapshot.Platform == PlatformWindows {
+			path = windowsProjectedKeyPath(snapshot)
+		}
+		if filepath.IsAbs(path) {
+			a.Params["authorizedKeysPath"] = path
+		}
+		a.Params["publicKeyMarker"] = keyMarker(profile.sessionID)
+	}
 	return a
 }

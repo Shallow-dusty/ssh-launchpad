@@ -17,6 +17,8 @@ const (
 	StageApply    Stage = "apply"
 	StageVerify   Stage = "verify"
 	StageRollback Stage = "rollback"
+	StageRevoke   Stage = "revoke"
+	StageJoin     Stage = "join"
 )
 
 type Platform string
@@ -50,6 +52,7 @@ type Profile struct {
 	Advanced      AdvancedProfile   `json:"advanced" yaml:"advanced"`
 	Labels        map[string]string `json:"labels" yaml:"labels,omitempty"`
 	Components    []string          `json:"components" yaml:"components"`
+	sessionID     string
 }
 
 type TargetProfile struct {
@@ -95,7 +98,8 @@ type TransportProfile struct {
 	// secret: it never appears in plans, journals, reports, or exported
 	// profiles, and an elevation request is consumed before Apply. See
 	// docs/threat-model.md.
-	AuthKey string `json:"authKey,omitempty" yaml:"authKey,omitempty"`
+	AuthKey         string `json:"authKey,omitempty" yaml:"authKey,omitempty"`
+	ExpectedTailnet string `json:"expectedTailnet,omitempty" yaml:"expectedTailnet,omitempty"`
 }
 
 type ExposureProfile struct {
@@ -230,10 +234,13 @@ type FirewallState struct {
 }
 
 type TransportState struct {
-	Installed bool   `json:"installed"`
-	Online    bool   `json:"online"`
-	IP        string `json:"ip,omitempty"`
-	State     string `json:"state,omitempty"`
+	Installed      bool   `json:"installed"`
+	Online         bool   `json:"online"`
+	IP             string `json:"ip,omitempty"`
+	State          string `json:"state,omitempty"`
+	Tailnet        string `json:"tailnet,omitempty"`
+	MagicDNSSuffix string `json:"magicDnsSuffix,omitempty"`
+	NodeID         string `json:"nodeId,omitempty"`
 }
 
 type NetworkState struct {
@@ -261,17 +268,26 @@ type Action struct {
 }
 
 type Plan struct {
-	Timestamp       time.Time `json:"timestamp"`
-	Digest          string    `json:"digest"`
-	ProfileName     string    `json:"profileName"`
-	Platform        Platform  `json:"platform"`
-	ReadOnly        bool      `json:"readOnly"`
-	NoChanges       bool      `json:"noChanges"`
-	HighestRisk     Risk      `json:"highestRisk"`
-	SelfCutDetected bool      `json:"selfCutDetected"`
-	Actions         []Action  `json:"actions"`
-	Warnings        []string  `json:"warnings,omitempty"`
-	Blockers        []string  `json:"blockers,omitempty"`
+	Timestamp       time.Time    `json:"timestamp"`
+	Digest          string       `json:"digest"`
+	ProfileName     string       `json:"profileName"`
+	Platform        Platform     `json:"platform"`
+	ReadOnly        bool         `json:"readOnly"`
+	NoChanges       bool         `json:"noChanges"`
+	HighestRisk     Risk         `json:"highestRisk"`
+	SelfCutDetected bool         `json:"selfCutDetected"`
+	Actions         []Action     `json:"actions"`
+	Warnings        []string     `json:"warnings,omitempty"`
+	Blockers        []string     `json:"blockers,omitempty"`
+	Session         *PlanSession `json:"session,omitempty"`
+}
+
+type PlanSession struct {
+	ID              string `json:"id"`
+	TargetUser      string `json:"targetUser"`
+	TargetSID       string `json:"targetSid,omitempty"`
+	SSHDRunning     bool   `json:"sshdRunning"`
+	SSHDStartPolicy string `json:"sshdStartPolicy,omitempty"`
 }
 
 type Event struct {
@@ -309,6 +325,7 @@ const (
 	ReasonDownloadFailed       FailureReason = "download_failed"
 	ReasonVerificationFailed   FailureReason = "verification_failed"
 	ReasonRollbackFailed       FailureReason = "rollback_failed"
+	ReasonRevokeFailed         FailureReason = "revoke_failed"
 	ReasonNeedsHumanAction     FailureReason = "needs_human_action"
 )
 
@@ -333,6 +350,11 @@ type Report struct {
 	FirewallConfidence FirewallConfidence `json:"firewallConfidence,omitempty"`
 	Connection         *ConnectionInfo    `json:"connection,omitempty"`
 	HumanAction        *HumanAction       `json:"humanAction,omitempty"`
+	SessionID          string             `json:"sessionId,omitempty"`
+	ManifestPath       string             `json:"manifestPath,omitempty"`
+	FeedbackPath       string             `json:"feedbackPath,omitempty"`
+	PendingLogout      bool               `json:"pendingLogout,omitempty"`
+	SessionTransport   *TransportState    `json:"sessionTransport,omitempty"`
 }
 
 type Journal struct {

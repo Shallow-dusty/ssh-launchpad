@@ -31,9 +31,17 @@ func RedactReport(report Report) Report {
 		return report
 	}
 	redacted.Connection = nil
+	redacted.SessionTransport = nil
+	redacted.ManifestPath = ""
+	if redacted.Plan != nil {
+		redacted.Plan.Session = nil
+	}
 	if redacted.Snapshot != nil {
 		redacted.Snapshot.HostKeys = nil
 		redacted.Snapshot.Firewall.Inventory = nil
+		redacted.Snapshot.Tailscale.NodeID = ""
+		redacted.Snapshot.Tailscale.Tailnet = ""
+		redacted.Snapshot.Tailscale.MagicDNSSuffix = ""
 		redacted.Snapshot.Hostname = "<redacted-host>"
 		if redacted.Snapshot.TargetUser != "" {
 			redacted.Snapshot.TargetUser = "<redacted-user>"

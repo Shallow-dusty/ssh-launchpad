@@ -81,11 +81,16 @@ The [engine contract](docs/architecture.md#firewall-policy) and
 M2 adds the standalone [dual-listener Hub](docs/hub-deployment.md), E2E
 ticket encoding, and a redacted telemetry spool with verified HTTPS
 uploads. The private endpoint remains compatible with existing event logs
-and artifact names. Unified host/join orchestration follows in M4.
+and artifact names.
 
 M3 adds the [pinned component catalog](docs/components.md), offline
 staging and explicit permission-wall reports. Component installation and
 permission transitions are covered with fixtures and mock command runners.
+
+M4 adds [host/join/revoke and stdio MCP](docs/agent-contract.md), with
+manual or OAuth-backed tickets and an exact-session recovery manifest. The
+integrated flow is exercised against a local dual-listener Hub with mock
+platform commands and a synthetic OAuth server.
 
 ## Open validation and product limits
 

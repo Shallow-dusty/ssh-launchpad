@@ -29,6 +29,9 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 	}
 	defer func() {
 		for index := range plan.Actions {
+			if profile.sessionID != "" && plan.Actions[index].Mutating {
+				plan.Actions[index].RequiresElevation = true
+			}
 			if snapshot.SessionTransport == "ssh" && isSelfCutOperation(plan.Actions[index].Operation) {
 				plan.Actions[index].SelfCutRisk = true
 				if plan.Actions[index].Risk == RiskLow || plan.Actions[index].Risk == RiskMedium {
@@ -43,6 +46,16 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		plan.NoChanges = len(plan.Actions) == 0 && len(plan.Blockers) == 0
 		plan.Digest = PlanDigest(profile, plan)
 	}()
+	if profile.sessionID != "" {
+		plan.Session = &PlanSession{ID: profile.sessionID, TargetUser: snapshot.TargetUser, SSHDRunning: snapshot.SSHService.Running, SSHDStartPolicy: snapshot.SSHService.StartPolicy}
+		if snapshot.windowsTarget != nil {
+			plan.Session.TargetSID = snapshot.windowsTarget.SID
+		}
+		if snapshot.TargetUser == "" {
+			plan.Blockers = append(plan.Blockers, "Identify the target user before starting a managed session.")
+			return plan
+		}
+	}
 	if profile.Target.Platform != PlatformAuto && profile.Target.Platform != snapshot.Platform {
 		plan.Blockers = append(plan.Blockers, fmt.Sprintf("The profile targets %s, but this process detected %s. Apply is blocked on the wrong target platform.", profile.Target.Platform, snapshot.Platform))
 		return plan
@@ -83,6 +96,10 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		plan.Blockers = append(plan.Blockers, "The selected firewall policy requires key-only SSH.")
 	}
 	if len(plan.Blockers) > 0 {
+		return plan
+	}
+	if profile.Transport.Mode == "tailnet" && snapshot.Tailscale.Online && !expectedTailnetMatches(profile.Transport.ExpectedTailnet, snapshot.Tailscale) {
+		plan.Blockers = append(plan.Blockers, "This device is already on a different Tailnet; SSH setup will not switch its existing membership.")
 		return plan
 	}
 	tailscaleSelected := profile.HasComponent(components.Tailscale)

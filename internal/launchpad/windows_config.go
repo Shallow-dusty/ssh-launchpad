@@ -44,7 +44,7 @@ func windowsSSHExecutableLiteral(snapshot Snapshot) string {
 }
 
 func configuredSSHPolicyPath(snapshot Snapshot) string {
-	if snapshot.Platform == PlatformWindows && snapshot.SSHService.ConfigPath != "" {
+	if snapshot.SSHService.ConfigPath != "" {
 		return snapshot.SSHService.ConfigPath
 	}
 	return sshConfigPath(snapshot.Platform)

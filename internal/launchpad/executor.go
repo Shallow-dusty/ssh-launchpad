@@ -41,9 +41,11 @@ type Executor struct {
 	AdministratorCheck func(context.Context, Platform) bool
 	Delay              func(context.Context, time.Duration) error
 	RemoteLoginReady   func(context.Context) bool
+	TransportCheck     func(context.Context, Platform) TransportState
+	ManifestDir        string
 }
 
-func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts ApplyOptions) (Report, error) {
+func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts ApplyOptions) (final Report, finalErr error) {
 	started := time.Now().UTC()
 	report := newReport(StageApply, profile.Name, started)
 	report.Plan = &plan
@@ -63,6 +65,9 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		report.Error = "Apply is blocked: " + strings.Join(plan.Blockers, " ")
 		report.Finished = time.Now().UTC()
 		return report, errors.New(report.Error)
+	}
+	if plan.Session != nil && plan.Session.ID != opts.SessionID {
+		return finishReportError(report, ExitInvalidProfile, errors.New("Apply session does not match the reviewed plan"))
 	}
 	if plan.NoChanges {
 		report.Success = true
@@ -120,9 +125,32 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		return finishReportError(report, ExitConfirmationRequired, lockErr)
 	}
 	defer release()
+	var session *sessionWrite
+	if plan.Session != nil {
+		var err error
+		session, err = e.beginSession(opts.SessionID, plan, started)
+		if err != nil {
+			return finishReportError(report, ExitPartialFailure, fmt.Errorf("open managed session state: %w", err))
+		}
+		session.attach(&report)
+		defer func() {
+			if session.data.TailscaleJoined {
+				final.SessionTransport = &session.data.Tailscale
+			}
+			if !final.Success && final.HumanAction == nil {
+				if err := session.syncRollback(final, plan.Actions); err != nil {
+					final.Warnings = append(final.Warnings, "Session manifest did not record recovery status: "+err.Error())
+				}
+			}
+		}()
+	}
 	journalDir := opts.JournalDir
 	if journalDir == "" {
-		journalDir = stateDir(profile)
+		if session != nil {
+			journalDir = filepath.Join(filepath.Dir(e.sessionDirectory()), "journals")
+		} else {
+			journalDir = stateDir(profile)
+		}
 	}
 	if err := os.MkdirAll(journalDir, 0o700); err != nil {
 		return finishReportError(report, ExitPartialFailure, fmt.Errorf("create journal directory: %w", err))
@@ -188,6 +216,15 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 			cleanupArtifact()
 			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
 		}
+		if err := session.before(action.ID); err != nil {
+			cleanupArtifact()
+			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, err)
+		}
+		step, err := session.begin(action)
+		if err != nil {
+			cleanupArtifact()
+			return e.failAndRollback(ctx, profile, report, journal, journalPath, completed, opts, fmt.Errorf("persist session preimage: %w", err))
+		}
 		completed = append(completed, action) // includes partially executed actions
 		var buffer safeBuffer
 		if msi {
@@ -210,6 +247,19 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 			resolved, human = e.observeHumanAction(ctx, runner, action, opts, result.Output)
 			if resolved {
 				err = nil
+			}
+		}
+		var transport TransportState
+		if err == nil && action.Operation == "authenticate_tailscale" && (session != nil || profile.Transport.ExpectedTailnet != "") {
+			transport = e.readTransport(ctx, plan.Platform)
+			if !expectedTailnetMatches(profile.Transport.ExpectedTailnet, transport) ||
+				(session != nil && (!transport.Online || transport.NodeID == "" || transport.IP == "")) {
+				err = errors.New("no running Tailscale node on the expected Tailnet; SSH setup stopped")
+			}
+		}
+		if err == nil {
+			if manifestErr := session.finish(step, transport); manifestErr != nil {
+				err = fmt.Errorf("update session manifest after action: %w", manifestErr)
 			}
 		}
 		result.Finished = time.Now().UTC()
