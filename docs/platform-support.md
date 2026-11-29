@@ -40,13 +40,20 @@ tracked in [STATUS](../STATUS.md), the
   run was not checked as part of local verification.
 - UFW/firewalld evidence is deliberately narrow: UFW requires a readable
   verbose inventory with a deny/reject incoming default and only fully
-  understood inbound rules; firewalld requires one active default zone, no
-  service/policy/direct/source-port/forwarding entries, no runtime/persistent
-  drift, and only exact source/port `accept` rich rules. Anything else is a
-  plan blocker rather than an inferred safe state **when visible in those
-  supported inventories**. UFW before/after raw rules and independent
+  understood inbound rules. Strict firewalld requires one active default zone
+  with a blocking target, matching runtime/permanent rule inventories, and no
+  direct rules, source bindings or port forwarding. It recognizes the stock
+  `allow-host-ipv6` ICMPv6 policy and the stock `ssh`, `cockpit`, and
+  `dhcpv6-client` service definitions only after checking their contents. A
+  service that broadly opens the requested TCP port still blocks Apply. Other
+  policies, service definitions, and unsupported rich rules require manual
+  review. UFW before/after raw rules and independent
   nftables/iptables rules are not read by the current adapter; such customized
   hosts require external inventory and are not fully validated targets.
+- Linux/WSL custom SSH ports are checked against SELinux independently of the
+  selected firewall policy. On an enforcing host, the requested TCP port must
+  already be listed under `ssh_port_t`. Unreadable enforcement or port-label
+  evidence blocks SSH configuration; Launchpad does not change SELinux policy.
 - Source-policy inspection rejects unmodeled `Match` blocks, custom
   `ListenAddress`, included `Port` directives and recursive includes. For
   Windows, `sshd -T -C` evaluates the stock administrator redirection and
@@ -61,11 +68,15 @@ tracked in [STATUS](../STATUS.md), the
   `Include /etc/ssh/sshd_config.d/*`. The managed `99-ssh-launchpad.conf`
   is restored or removed if syntax/effective policy validation fails. The
   top-level configuration stays intact. Configure network exposure
-  independently and choose `firewallPolicy: none` for this adapter.
+  independently. Use `profiles/macos-example.yaml` (LAN, port 22,
+  `exposure.firewallPolicy: none`) as the starting point, not the generic
+  port-2222 example. The profile does not limit who can reach port 22.
 - `scoped-assist` works with Windows Firewall, active UFW and an active
   firewalld default zone. Its Verify result describes the scoped rule; use
   `strict` when you require audited incoming scope.
-- Windows artifacts are unsigned. macOS artifacts are not signed/notarized and
-  may require the user to approve the downloaded file in system settings.
+- Windows artifacts are unsigned. macOS portable artifacts are not notarized.
+  If Gatekeeper blocks the Finder launcher, follow the checksum-verified
+  Terminal path in [English offline help](offline-help.en.md#macos-portable-from-terminal)
+  or [中文离线帮助](offline-help.zh-CN.md#macos从终端启动-portable). Leave Gatekeeper enabled.
 - Linux desktop entry launch depends on the file manager honoring `Terminal=true`
   and the executable bit; the direct CLI remains the portable fallback.

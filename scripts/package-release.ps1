@@ -12,6 +12,8 @@ $releaseRoot = Join-Path $repository "dist\v$Version"
 if (Test-Path -LiteralPath $releaseRoot) {
     throw "Release directory already exists: $releaseRoot"
 }
+$syft = Get-Command syft -CommandType Application -ErrorAction SilentlyContinue
+if (-not $syft) { throw 'Syft is required on PATH to generate the release SBOM; install it before packaging.' }
 New-Item -ItemType Directory -Path $releaseRoot | Out-Null
 
 $tarTool = Join-Path $repository 'build\tools\package-tar.exe'
@@ -117,7 +119,6 @@ $stagingDirectories = Get-ChildItem -LiteralPath $releaseRoot -Directory
 foreach ($directory in $stagingDirectories) {
     Remove-Item -LiteralPath $directory.FullName -Recurse -Force
 }
-$syft = Get-Command syft -ErrorAction Stop
 $sbomPath = Join-Path $releaseRoot 'ssh-launchpad.spdx.json'
 & $syft.Source "dir:$repository" `
     --source-name 'ssh-launchpad' `

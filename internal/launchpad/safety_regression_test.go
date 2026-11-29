@@ -21,7 +21,7 @@ func (f regressionRunner) Run(ctx context.Context, a []string, w io.Writer) erro
 func TestSSHPolicyRejectsMatchAndIncludedPorts(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sshd_config")
-	for _, text := range []string{"PasswordAuthentication no\nMatch User alice\n PasswordAuthentication yes\n", "Match=User alice\nPasswordAuthentication yes\n", "ListenAddress 0.0.0.0:22\n"} {
+	for _, text := range []string{"PasswordAuthentication no\nMatch User alice\n PasswordAuthentication yes\n", "Match=User alice\nPasswordAuthentication yes\n", "ListenAddress 0.0.0.0:22\n", "AuthorizedKeysCommand /opt/site-keys\n"} {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -63,6 +63,7 @@ func TestSSHPortInventoryAndPlannerRejectExtraPorts(t *testing.T) {
 	p.SSH.Port = 2222
 	s := healthySnapshot(PlatformLinux)
 	s.SSHPort = 2222
+	s.selinuxValidatedPort = p.SSH.Port
 	s.SSHPorts = ports
 	plan := (Planner{}).Build(p, s)
 	found := false

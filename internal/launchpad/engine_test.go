@@ -33,6 +33,25 @@ func TestVerifyFailsClosedOnInvalidSSHOrFirewallEvidence(t *testing.T) {
 	}
 }
 
+func TestUnprivilegedHardBlockAndNoOpDoNotRequestSystemLock(t *testing.T) {
+	for _, blocked := range []bool{false, true} {
+		profile := DefaultProfile()
+		s := healthySnapshot(PlatformLinux)
+		s.IsAdministrator = false
+		if blocked {
+			s.SSHPolicyError = "unsupported SSH key policy"
+		}
+		engine := NewEngine(nil)
+		engine.Probe = &sequenceProbe{snapshots: []Snapshot{s}}
+		engine.Executor.AdministratorCheck = func(context.Context, Platform) bool { return false }
+		engine.Executor.MutationLock = func() (func(), error) { t.Fatal("read-only result reached mutation lock"); return nil, nil }
+		r, err := engine.Apply(context.Background(), profile, ApplyOptions{Confirmed: true, ExpectedPlanDigest: (Planner{}).Build(profile, s).Digest})
+		if (blocked && (err == nil || r.ExitCode != ExitVerificationFailed)) || (!blocked && (!r.Success || err != nil)) {
+			t.Fatalf("blocked=%v: %+v %v", blocked, r, err)
+		}
+	}
+}
+
 func TestApplyRequiresTheReviewedPlanDigest(t *testing.T) {
 	profile := DefaultProfile()
 	snapshot := healthySnapshot(PlatformLinux)

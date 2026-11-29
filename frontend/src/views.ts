@@ -7,6 +7,7 @@ import {
   powerIcon, repairIcon, searchIcon, shieldIcon, slidersIcon, uploadIcon,
   warningIcon
 } from "./icons";
+import { planReview } from "./plan-review";
 import type { ElevatedJob, PlanAction, Profile, PublicKeyInfo, Report, Snapshot } from "./types";
 
 export type WizardMode = "setup" | "repair";
@@ -211,7 +212,7 @@ function renderPrepareOutcome(
       ${renderChangeList(state, t, plan)}
       ${planActionsRow(state, t, plan, keyReady, true)}`;
   }
-  if (state.installState === "cancelled") {
+  if (state.installState === "cancelled" && blockers.length === 0) {
     return `${resultBanner("info", t("installCancelled"), "", t)}
       ${renderPrepareBody(state, t, plan, keyNeeded, keyReady, selected, true)}`;
   }
@@ -238,7 +239,8 @@ function renderBlockedPrepare(
     ${state.showNetwork ? renderNetworkChoice(state, t) : ""}
     ${keyNeeded && state.showKey ? renderKeyPicker(state, t, selected) : ""}
     ${renderChangeList(state, t, plan)}
-    <div class="wizard-actions"><button id="plan-back" class="button secondary">${backIcon()} ${t("backStep")}</button></div>`;
+    ${plan.requiresPrivilegedReview && plan.platform !== "windows" ? `<p class="small-note">${t("privilegedReviewUnix")}</p>` : ""}
+    <div class="wizard-actions"><button id="plan-back" class="button secondary">${backIcon()} ${t("backStep")}</button>${plan.requiresPrivilegedReview && plan.platform === "windows" ? `<button id="review-with-permission" class="button primary" ${state.busy ? "disabled" : ""}>${t("privilegedReviewAction")}</button>` : ""}</div>`;
 }
 
 function renderPrepareBody(
@@ -481,8 +483,10 @@ export function renderAdvanced(state: ViewState, t: Translate): string {
 // ------------------------------------------------------------- confirm dialog
 
 export function renderConfirmActions(state: ViewState, t: Translate): string {
-  const actions = state.planReport?.plan?.actions ?? [];
-  return actions.map((action) => `<div><span>${humanActionIcon(action)}</span><div><strong>${escapeHtml(humanActionLabel(action, state, t))}</strong></div></div>`).join("");
+  const plan = state.planReport?.plan;
+  if (plan?.reviewedWithElevation) return planReview(plan, t);
+  const actions = plan?.actions ?? [];
+  return actions.map((action) => `<div><span>${humanActionIcon(action)}</span><div><strong>${escapeHtml(humanActionLabel(action, state, t))}</strong></div></div>`).join("") + (plan ? planReview(plan, t) : "");
 }
 
 export function confirmAckKey(state: ViewState): MessageKey {

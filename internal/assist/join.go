@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
@@ -25,7 +26,10 @@ type Joiner struct {
 	PublicHTTP *http.Client
 	Roots      *x509.CertPool
 	Now        func() time.Time
-	// If supplied, the caller owns the one privileged Apply or Revoke hop.
+	// The caller may supply a previously displayed plan; Apply still re-plans
+	// under the mutation lock and requires that plan's digest.
+	ReviewOverride func(context.Context, *launchpad.Engine, launchpad.Profile, string) (launchpad.Report, error)
+	// If supplied, the caller owns the privileged Apply or Revoke hop.
 	ApplyOverride  func(context.Context, *launchpad.Engine, launchpad.Profile, launchpad.ApplyOptions) (launchpad.Report, error)
 	RevokeOverride func(context.Context, string, launchpad.RevokeOptions) (launchpad.Report, error)
 	Feedback       func(*telemetry.Recorder, launchpad.Report) (string, error)
@@ -194,7 +198,14 @@ func (j Joiner) loadGuest(id string) (GuestRecord, string, error) {
 }
 
 func (j Joiner) Plan(ctx context.Context, p PreparedJoin) (launchpad.Report, error) {
-	report, err := j.engine().PlanSession(ctx, p.profile, p.id)
+	engine := j.engine()
+	var report launchpad.Report
+	var err error
+	if j.ReviewOverride != nil {
+		report, err = j.ReviewOverride(ctx, engine, p.profile, p.id)
+	} else {
+		report, err = engine.PlanSession(ctx, p.profile, p.id)
+	}
 	report.SessionID = p.id
 	return report, err
 }
@@ -205,7 +216,7 @@ func (j Joiner) Run(ctx context.Context, p PreparedJoin, options launchpad.Apply
 	if !p.expires.IsZero() && !start.Before(p.expires) {
 		return joinFailure(p.id, launchpad.ExitInvalidProfile, ticket.ErrExpired)
 	}
-	planReport, err := engine.PlanSession(ctx, p.profile, p.id)
+	planReport, err := j.Plan(ctx, p)
 	if err != nil || planReport.Plan == nil {
 		return planReport, err
 	}
@@ -216,6 +227,15 @@ func (j Joiner) Run(ctx context.Context, p PreparedJoin, options launchpad.Apply
 	if options.ExpectedPlanDigest != "" && options.ExpectedPlanDigest != planReport.Plan.Digest {
 		report, err := joinFailure(p.id, launchpad.ExitConfirmationRequired, errors.New("session plan changed; review the current plan"))
 		report.Plan, report.ReasonCode = planReport.Plan, launchpad.ReasonPlanChanged
+		return report, err
+	}
+	if len(planReport.Plan.Blockers) != 0 && !planReport.Plan.RequiresPrivilegedReview {
+		err := errors.New("Join is blocked: " + strings.Join(planReport.Plan.Blockers, " "))
+		report, _ := assistFailure(launchpad.StageJoin, p.id, launchpad.ExitVerificationFailed, err)
+		report.Plan, report.Snapshot, report.ReasonCode = planReport.Plan, planReport.Snapshot, launchpad.ReasonVerificationFailed
+		if report.Snapshot == nil || !report.Snapshot.Tailscale.Online {
+			j.sendPrejoinFailure(ctx, p, "failed", report.Error)
+		}
 		return report, err
 	}
 	record, path, err := j.loadGuest(p.id)
@@ -362,13 +382,8 @@ func (j Joiner) finishTelemetry(ctx context.Context, p PreparedJoin, record Gues
 	} else if report.Error != "" {
 		message = report.Error
 	}
-	if !online && terminal != "ready" && p.telemetry.PrejoinUploadToken != "" {
-		if client, err := ticket.NewClient(p.publicHub, j.PublicHTTP); err == nil {
-			send, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
-			notice := fmt.Sprintf("%s: %s", terminal, telemetry.SanitizeSummary(message, p.profile.Transport.AuthKey, p.telemetry.PrejoinUploadToken))
-			_ = client.SendPrejoinError(send, p.code, p.telemetry.PrejoinUploadToken, notice)
-			cancel()
-		}
+	if !online && terminal != "ready" {
+		j.sendPrejoinFailure(ctx, p, terminal, message)
 	}
 	if online && len(clients) > 0 {
 		upload := func(client *telemetry.Client) error {
@@ -427,15 +442,31 @@ func (j Joiner) finishTelemetry(ctx context.Context, p PreparedJoin, record Gues
 	}
 }
 
+func (j Joiner) sendPrejoinFailure(ctx context.Context, p PreparedJoin, terminal, message string) {
+	if !p.profile.HasComponent(components.Telemetry) || p.telemetry.PrejoinUploadToken == "" {
+		return
+	}
+	if client, err := ticket.NewClient(p.publicHub, j.PublicHTTP); err == nil {
+		send, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		notice := fmt.Sprintf("%s: %s", terminal, telemetry.SanitizeSummary(message, p.profile.Transport.AuthKey, p.telemetry.PrejoinUploadToken))
+		_ = client.SendPrejoinError(send, p.code, p.telemetry.PrejoinUploadToken, notice)
+	}
+}
+
 func joinFailure(id string, code int, err error) (launchpad.Report, error) {
+	return assistFailure(launchpad.StageJoin, id, code, err)
+}
+
+func assistFailure(stage launchpad.Stage, id string, code int, err error) (launchpad.Report, error) {
 	now := time.Now().UTC()
 	return launchpad.Report{SchemaVersion: launchpad.SchemaVersion, Version: launchpad.Version, SessionID: id,
-		Stage: launchpad.StageJoin, ExitCode: code, Started: now, Finished: now, Error: err.Error()}, err
+		Stage: stage, ExitCode: code, Started: now, Finished: now, Error: err.Error()}, err
 }
 
 func (j Joiner) Revoke(ctx context.Context, id string, options launchpad.RevokeOptions) (launchpad.Report, error) {
 	if !options.Confirmed {
-		return joinFailure(id, launchpad.ExitConfirmationRequired, errors.New("confirm session removal with --yes"))
+		return assistFailure(launchpad.StageRevoke, id, launchpad.ExitConfirmationRequired, errors.New("confirm session removal with --yes"))
 	}
 	revoke := j.RevokeOverride
 	if revoke == nil {
@@ -448,7 +479,7 @@ func (j Joiner) Revoke(ctx context.Context, id string, options launchpad.RevokeO
 		return revoke(ctx, id, options)
 	}
 	if err != nil {
-		return joinFailure(id, launchpad.ExitInvalidProfile, err)
+		return assistFailure(launchpad.StageRevoke, id, launchpad.ExitInvalidProfile, err)
 	}
 	report := launchpad.Report{SchemaVersion: launchpad.SchemaVersion, Version: launchpad.Version, SessionID: id, Stage: launchpad.StageRevoke, Success: true, Finished: j.now()}
 	if record.HadManifest || record.Status == "in_progress" {
@@ -471,7 +502,7 @@ func (j Joiner) Revoke(ctx context.Context, id string, options launchpad.RevokeO
 	}
 	record.Status = "revoked"
 	if err := writeState(path, record); err != nil {
-		return joinFailure(id, launchpad.ExitPartialFailure, err)
+		return assistFailure(launchpad.StageRevoke, id, launchpad.ExitPartialFailure, err)
 	}
 	if report.PendingLogout && options.Logout {
 		options.DeferLogout, options.LogoutOnly = false, true

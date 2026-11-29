@@ -93,23 +93,28 @@ func runElevatedHelper(args []string) int {
 	if err != nil {
 		return launchpad.ExitInvalidProfile
 	}
-	eventFile, err := elevationprotocol.OpenEventFile(request.EventsPath)
-	if err != nil {
-		_ = elevationprotocol.WriteResponse(request.ResponsePath, elevationprotocol.Response{Error: err.Error()})
-		return launchpad.ExitVerificationFailed
-	}
-	defer eventFile.Close()
-	engine := launchpad.NewEngine(func(event launchpad.Event) {
-		encoded, marshalErr := json.Marshal(event)
-		if marshalErr == nil {
-			_, _ = eventFile.Write(append(encoded, '\n'))
-			_ = eventFile.Sync()
+	engine := launchpad.NewEngine(nil)
+	if request.EventsPath != "" {
+		eventFile, err := elevationprotocol.OpenEventFile(request.EventsPath)
+		if err != nil {
+			_ = elevationprotocol.WriteResponse(request.ResponsePath, elevationprotocol.Response{Error: err.Error()})
+			return launchpad.ExitVerificationFailed
 		}
-	})
+		defer eventFile.Close()
+		engine.Executor.Sink = func(event launchpad.Event) {
+			encoded, marshalErr := json.Marshal(event)
+			if marshalErr == nil {
+				_, _ = eventFile.Write(append(encoded, '\n'))
+				_ = eventFile.Sync()
+			}
+		}
+	}
 	var report launchpad.Report
 	var applyErr error
 	ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
 	switch request.Operation {
+	case launchpad.StagePlan:
+		report, applyErr = elevationprotocol.Review(ctx, engine, request)
 	case launchpad.StageRollback:
 		report, applyErr = engine.Executor.RollbackVerified(ctx, request.JournalPath, request.JournalDigest)
 	case launchpad.StageRevoke:

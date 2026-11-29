@@ -12,6 +12,7 @@ func generatedSyntaxTestActions(t *testing.T, platform Platform) []Action {
 	snapshot := Snapshot{
 		Platform:                 platform,
 		PackageManager:           "apt-get",
+		selinuxValidatedPort:     profile.SSH.Port,
 		SSHClient:                Capability{Installed: true},
 		SSHServer:                Capability{Installed: true},
 		SSHService:               ServiceState{Name: "sshd"},

@@ -2,6 +2,7 @@ package elevation
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -49,12 +50,29 @@ type Response struct {
 func NewRequest(profile launchpad.Profile, options launchpad.ApplyOptions, responsePath, eventsPath, language string) Request {
 	return Request{
 		SchemaVersion: SchemaVersion,
+		Operation:     launchpad.StageApply,
 		Profile:       profile,
 		Options:       options,
 		ResponsePath:  responsePath,
 		EventsPath:    eventsPath,
 		Language:      language,
 	}
+}
+
+// NewPlanRequest is a read-only elevation step. It cannot carry Apply consent.
+func NewPlanRequest(profile launchpad.Profile, sessionID, responsePath, eventsPath, language string) Request {
+	request := NewRequest(profile, launchpad.ApplyOptions{SessionID: sessionID}, responsePath, eventsPath, language)
+	request.Operation = launchpad.StagePlan
+	return request
+}
+
+// Review runs only the read-only operation. Callers attach the original
+// Windows target to ctx before entering the elevated review or Apply.
+func Review(ctx context.Context, engine *launchpad.Engine, request Request) (launchpad.Report, error) {
+	if request.Options.SessionID != "" {
+		return engine.PlanSession(ctx, request.Profile, request.Options.SessionID)
+	}
+	return engine.Plan(ctx, request.Profile)
 }
 
 func NewRollbackRequest(journalPath, journalDigest, responsePath, eventsPath string) Request {
@@ -150,11 +168,23 @@ func validateRequest(request Request) error {
 	if request.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("unsupported elevation request schema %d", request.SchemaVersion)
 	}
-	if !request.Options.Confirmed {
-		return errors.New("elevated helper accepts only explicitly confirmed mutation requests")
-	}
 	if strings.TrimSpace(request.ResponsePath) == "" {
 		return errors.New("elevation response path is required")
+	}
+	if request.Operation == launchpad.StagePlan {
+		if request.Options != (launchpad.ApplyOptions{SessionID: request.Options.SessionID}) ||
+			(request.Options.SessionID != "" && !launchpad.ValidSessionID(request.Options.SessionID)) {
+			return errors.New("elevated Plan accepts only read-only review options")
+		}
+		if request.WindowsTarget != nil {
+			if err := request.WindowsTarget.Validate(); err != nil {
+				return err
+			}
+		}
+		return request.Profile.Validate()
+	}
+	if !request.Options.Confirmed {
+		return errors.New("elevated helper accepts only explicitly confirmed mutation requests")
 	}
 	if request.Operation == launchpad.StageRollback {
 		if !filepath.IsAbs(request.JournalPath) {

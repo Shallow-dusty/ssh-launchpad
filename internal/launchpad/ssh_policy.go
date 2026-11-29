@@ -122,6 +122,9 @@ func inspectSSHFile(path, baseDir string, platform Platform, seen map[string]boo
 		if managedMatch != 0 {
 			return unsupportedMatch()
 		}
+		if key == "authorizedkeyscommand" && (len(fields) != 2 || !strings.EqualFold(fields[1], "none")) {
+			return fmt.Errorf("external AuthorizedKeysCommand in %s can grant access outside the managed key file; review with the host administrator before using this profile", path)
+		}
 		if key == "port" && included {
 			return fmt.Errorf("SSH Port in Include %s requires manual consolidation into sshd_config", path)
 		}

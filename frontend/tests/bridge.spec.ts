@@ -7,6 +7,7 @@ interface BridgeFaults {
   reason?: FailureReason;
   reportFailure?: "plan" | "verify";
   nullActions?: boolean;
+  privileged?: boolean;
 }
 
 async function installBridge(page: Page, mode: "failed" | "completed" | "running", faults: BridgeFaults = {}) {
@@ -54,12 +55,22 @@ async function installBridge(page: Page, mode: "failed" | "completed" | "running
           id: request.stage + "-test", stage: request.stage, success: !pending, exitCode: pending ? 3 : 0,
           reasonCode: pending ? "verification_failed" : undefined, error: pending ? "injected remaining verification evidence" : "",
           snapshot: { ...snapshot, sshService: { ...snapshot.sshService, running: request.stage === "verify" } },
-          plan: { timestamp: new Date().toISOString(), profileName: "test", platform: "windows", readOnly: true, digest: "a".repeat(64), noChanges: request.stage === "verify" && !pending, highestRisk: "medium", selfCutDetected: false, blockers: pending ? ["injected remaining verification evidence"] : [], actions: request.stage === "verify" ? faults.nullActions ? null : [] : [
+          plan: { timestamp: new Date().toISOString(), profileName: "test", platform: "windows", readOnly: true, digest: "a".repeat(64), noChanges: request.stage === "verify" && !pending, highestRisk: "medium", selfCutDetected: false, requiresPrivilegedReview: faults.privileged, blockers: faults.privileged ? ["Needs review"] : pending ? ["injected remaining verification evidence"] : [], actions: request.stage === "verify" ? faults.nullActions ? null : [] : [
             { id: "enable-sshd", operation: "enable_sshd", layer: "ssh-service", risk: "medium", mutating: true, requiresElevation: true, reversible: true, summary: "Start SSH", reason: "", selfCutRisk: false }
           ] }
         };
       },
-      BeginElevatedApply: async () => ({ id: "job-test", state: mode, report: mode === "running" ? undefined : report(mode === "completed") }),
+      BeginElevatedApply: async (req: any) => {
+        if (req.stage === "plan") {
+          trace.requests.push(`privileged:${req.confirmed}`);
+          return { id: "review", state: "completed", report: { ...report(true), stage: "plan", plan: {
+            digest: "b".repeat(64), platform: "windows", reviewedWithElevation: true,
+            actions: [{ id: "fixture", operation: "enable_sshd", summary: "Privileged fixture action", reason: "fixture", risk: "medium", reversible: true }]
+          } } };
+        }
+        if (faults.privileged) trace.requests.push(req.planDigest);
+        return { id: "job-test", state: mode, report: mode === "running" ? undefined : report(mode === "completed") };
+      },
       ElevatedApplyStatus: async () => {
         trace.polls++;
         if (mode !== "running") throw new Error("terminal jobs must not be polled");
@@ -81,6 +92,20 @@ async function bridge(page: Page, mode: "failed" | "completed" | "running", faul
   await page.locator("#confirm-ack").check();
   await page.locator("#confirm-install").click();
 }
+
+test("privileged review stops before Apply and confirms the new digest", async ({ page }) => {
+  await installBridge(page, "completed", { privileged: true });
+  await page.locator("#hero-start").click();
+  await page.locator("#check-continue").click();
+  await page.locator("#review-with-permission").click();
+  await page.locator("#open-install").click();
+  await expect(page.getByText(/Privileged fixture action/).first()).toBeVisible();
+  await expect(page.locator("#confirm-install")).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).auditBridge.requests)).toEqual(["check", "plan", "privileged:false"]);
+  await page.locator("#confirm-ack").check();
+  await page.locator("#confirm-install").click();
+  await expect.poll(() => page.evaluate(() => (window as any).auditBridge.requests)).toContain("b".repeat(64));
+});
 
 for (const [reason, message] of [
   ["confirmation_required", "请先核对并确认当前变更方案"],

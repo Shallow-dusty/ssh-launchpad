@@ -19,6 +19,16 @@ adds trusted package-manager providers, official pinned Windows MSI and macOS
 PKG artifacts, and an explicit offline directory. Unsupported combinations
 fail in Plan rather than choosing an unverified download.
 
+On Linux and WSL, `package-manager` can install Tailscale through APT,
+DNF or YUM when the existing local package metadata lists a candidate. Check
+and Plan do not refresh metadata or add repositories. If the package is not
+available, configure a trusted signed repository and refresh its metadata
+before planning again, or install a verified offline package and start
+`tailscaled` before joining. Follow the manual
+instructions for your distribution in the [Tailscale Linux guide](https://tailscale.com/kb/1031/install-linux).
+The Linux CLI wizard also offers an explicit LAN-only setup when Tailscale is
+not online; it still requires a fresh plan and the normal firewall checks.
+
 ## Integrity and availability
 
 - HTTPS is mandatory for network sources.

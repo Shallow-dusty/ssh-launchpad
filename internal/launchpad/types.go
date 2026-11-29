@@ -153,7 +153,10 @@ type Snapshot struct {
 	SSHPolicyNotInitialized         bool         `json:"sshPolicyNotInitialized,omitempty"`
 	SSHAdminScopeDrift              bool         `json:"sshAdminScopeDrift,omitempty"`
 	HostKeys                        []HostKey    `json:"hostKeys,omitempty"`
+	tailscalePackageAvailable       bool         // Local native package candidate evidence; never supplied by a profile.
 	windowsTarget                   *resolvedWindowsTarget
+	selinuxPortError                string
+	selinuxValidatedPort            int
 	windowsStockAdminMatch          bool
 	windowsManagedAdminTarget       string
 	SSHConfigValid                  bool           `json:"sshConfigValid"`
@@ -172,6 +175,8 @@ type Snapshot struct {
 	PlatformDetails                 map[string]any `json:"platformDetails,omitempty"`
 	Warnings                        []string       `json:"warnings,omitempty"`
 	ProbeErrors                     []string       `json:"probeErrors,omitempty"`
+	firewallReadLimited             bool           // A firewall command failed before returning an inventory.
+	sshPolicyAccessDenied           bool
 }
 
 type Capability struct {
@@ -268,18 +273,21 @@ type Action struct {
 }
 
 type Plan struct {
-	Timestamp       time.Time    `json:"timestamp"`
-	Digest          string       `json:"digest"`
-	ProfileName     string       `json:"profileName"`
-	Platform        Platform     `json:"platform"`
-	ReadOnly        bool         `json:"readOnly"`
-	NoChanges       bool         `json:"noChanges"`
-	HighestRisk     Risk         `json:"highestRisk"`
-	SelfCutDetected bool         `json:"selfCutDetected"`
-	Actions         []Action     `json:"actions"`
-	Warnings        []string     `json:"warnings,omitempty"`
-	Blockers        []string     `json:"blockers,omitempty"`
-	Session         *PlanSession `json:"session,omitempty"`
+	Timestamp   time.Time `json:"timestamp"`
+	Digest      string    `json:"digest"`
+	ProfileName string    `json:"profileName"`
+	Platform    Platform  `json:"platform"`
+	ReadOnly    bool      `json:"readOnly"`
+	NoChanges   bool      `json:"noChanges"`
+	// Bound into the digest: a standard-user review cannot authorize an elevated Apply.
+	ReviewedWithElevation    bool         `json:"reviewedWithElevation,omitempty"`
+	RequiresPrivilegedReview bool         `json:"requiresPrivilegedReview,omitempty"`
+	HighestRisk              Risk         `json:"highestRisk"`
+	SelfCutDetected          bool         `json:"selfCutDetected"`
+	Actions                  []Action     `json:"actions"`
+	Warnings                 []string     `json:"warnings,omitempty"`
+	Blockers                 []string     `json:"blockers,omitempty"`
+	Session                  *PlanSession `json:"session,omitempty"`
 }
 
 type PlanSession struct {

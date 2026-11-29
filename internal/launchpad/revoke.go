@@ -21,7 +21,7 @@ type RevokeOptions struct {
 	LogoutOnly     bool
 	DeferLogout    bool
 	AllowSelfCut   bool
-	FromSSH        bool
+	FromSSH        bool // positive evidence forwarded by a caller; false never overrides detection
 	ExternalVerify string
 }
 
@@ -52,7 +52,7 @@ func (e Executor) Revoke(ctx context.Context, id string, options RevokeOptions) 
 		}
 		return fail(ExitNeedsElevation, errors.New("session removal requires administrator approval"))
 	}
-	if options.FromSSH || detectSessionTransport() == "ssh" {
+	if options.FromSSH || CurrentSessionIsSSH() {
 		if !options.AllowSelfCut {
 			return fail(ExitSelfCutBlocked, errors.New("run revoke from a local or independent session; it can cut this SSH connection"))
 		}
@@ -60,10 +60,9 @@ func (e Executor) Revoke(ctx context.Context, id string, options RevokeOptions) 
 			return fail(ExitSelfCutBlocked, fmt.Errorf("independent recovery endpoint is required: %w", err))
 		}
 	}
-	ctx, release, err := mutationContext(ctx)
+	ctx, release, err := e.mutationContext(ctx)
 	if err != nil {
-		report.ReasonCode = ReasonMutationBusy
-		return fail(ExitConfirmationRequired, err)
+		return mutationFailure(report, err, options.NonInteractive)
 	}
 	defer release()
 	if err := ensureManifestDirectory(e.sessionDirectory(), e.ManifestDir == ""); err != nil {

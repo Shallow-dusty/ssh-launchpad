@@ -1,20 +1,30 @@
 # Development
 
-Requirements: Go 1.26.11+ (the security minimum in `go.mod`), Node 22+ (CI uses 24), pnpm 10+, and installed
-Playwright Chromium. Full checks also require ShellCheck on Unix or Pester
-5.7.1+ with PowerShell 7 on Windows. Wails 2.13/NSIS are needed only for
+Requirements: Go 1.26.11+ (the security minimum in `go.mod`), Node 22+ (CI uses 24), the pnpm version pinned in `frontend/package.json`, and installed
+Playwright Chromium. Full checks also require **ShellCheck 0.11.0 or newer**
+on Unix or Pester 5.7.1+ with PowerShell 7 on Windows. Check `shellcheck --version`:
+distribution packages on some Linux LTS releases ship 0.8 or 0.10, which fail
+the generated-command checks. Use a current package or a verified upstream
+binary on your user `PATH`. On Linux x86_64 or arm64, the same checksum-pinned helper used by CI is available locally: run `tool_dir=$(sh scripts/internal/linux-shellcheck.sh)` and, after it succeeds, `export PATH="$tool_dir:$PATH"`. Wails 2.13/NSIS are needed only for
 native desktop/installer builds. Windows-generated script syntax uses
 Windows PowerShell 5.1 in the native Go suite; when `pwsh` is available on
 Unix the same generated scripts also receive a parser-only check there.
 
 ```text
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend exec playwright install chromium
+cd frontend
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+cd ..
 node scripts/check.mjs quick
 node scripts/check.mjs full
 # Full checks plus the pinned Go security scanners:
 node scripts/check.mjs release
 ```
+
+Use a Corepack pnpm shim or install the exact version from `frontend/package.json`
+and run frontend commands from `frontend/` so the pin is picked up. CI and
+release read the same pin. The check runner builds the CLI under `build/bin/cli/`
+so it cannot overwrite the Wails desktop executable in `build/bin/` on Windows.
 
 The same runner is used by CI and release workflows. Every workflow Go setup
 reads `go.mod`, not a separate version pin; its patch-level `go` directive

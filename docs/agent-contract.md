@@ -48,9 +48,21 @@ ssh-launchpad revoke --session SESSION_ID --yes --json --non-interactive
 An interactive join displays the plan and asks for confirmation. For automation,
 `--yes` is the explicit consent flag. `--dry-run` consumes a single-use
 ticket to decrypt and preview but performs no local Apply; mint another
-ticket to start a separate run. Before using a real code via stdin, close
+ticket to start a separate run. On Linux, a fresh `join --dry-run` requires an
+already-authorized root process to inspect SSH and firewall policy. Otherwise
+it exits before reading or redeeming the code and does not request elevation.
+`join --resume --dry-run --session SESSION_ID` never needs a new code.
+Before using a real code via stdin, close
 the input after the single value. `--offline-dir` is a local, verified
 component cache; the controller cannot select local execution paths.
+
+For standalone Apply, interactive elevation first obtains a read-only
+administrator plan. Review its actions and confirm its digest before Apply.
+For automation run Plan and Apply as the same identity with the same profile;
+a digest from a different privilege level is refused. If an assist session
+finishes a dependency phase and reports a new plan, use
+`join --resume --session SESSION_ID --dry-run` to review the current phase,
+then pass its digest to `join --resume --session SESSION_ID --yes --plan-digest DIGEST`.
 
 Reports use `schemaVersion: 1`, `success`, `exitCode`, and `reasonCode`.
 The usual engine failure fields still apply. Exit 10 and
@@ -59,7 +71,8 @@ poll condition where applicable, and a resume command. Ask the operator to
 perform the named UI action. Resume needs no second ticket redemption and no
 stored auth key. If the one-use key never reached Tailscale, sign in to the
 expected Tailnet or have the controller issue a fresh ticket after ending
-the previous session.
+the previous session. If Join stops at a prerequisite before any local
+session is created, resolve the reported blocker and request a fresh code.
 
 Revoke removes marked authorized_keys records, restores owned configuration
 and firewall changes and leaves later user keys alone. If the live sshd

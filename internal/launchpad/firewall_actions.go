@@ -100,14 +100,10 @@ func configureFirewallAction(profile Profile, snapshot Snapshot, scopes []string
 				arg := shQuote(rich)
 				add = append(add, "firewall-cmd --permanent --add-rich-rule "+arg)
 				remove = append(remove, "firewall-cmd --permanent --remove-rich-rule "+arg)
-				if profile.firewallPolicy() == FirewallScopedAssist {
-					add = append(add, "firewall-cmd --add-rich-rule "+arg)
-					remove = append(remove, "firewall-cmd --remove-rich-rule "+arg)
-				}
-			}
-			if profile.firewallPolicy() == FirewallStrict {
-				add = append(add, "firewall-cmd --reload")
-				remove = append(remove, "firewall-cmd --reload")
+				// Write both stores directly. Reload would also replace unrelated
+				// runtime state outside the audited default zone.
+				add = append(add, "firewall-cmd --add-rich-rule "+arg)
+				remove = append(remove, "firewall-cmd --remove-rich-rule "+arg)
 			}
 			rollbackOnFailure := make([]string, 0, len(remove))
 			for _, command := range remove {

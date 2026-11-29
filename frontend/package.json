@@ -2,6 +2,7 @@
   "name": "ssh-launchpad-ui",
   "private": true,
   "version": "1.0.0",
+  "packageManager": "pnpm@10.34.9",
   "type": "module",
   "scripts": {
     "dev": "go run ../scripts/internal/bridge-types -root .. && vite",

@@ -3,7 +3,9 @@ package launchpad
 import (
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -21,13 +23,18 @@ const tailscaleAuthCommandMarker = "__ssh_launchpad_tailscale_auth__"
 
 func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 	plan = Plan{
-		Timestamp:   time.Now().UTC(),
-		ProfileName: profile.Name,
-		Platform:    snapshot.Platform,
-		ReadOnly:    true,
-		HighestRisk: RiskLow,
+		Timestamp:             time.Now().UTC(),
+		ProfileName:           profile.Name,
+		Platform:              snapshot.Platform,
+		ReadOnly:              true,
+		HighestRisk:           RiskLow,
+		ReviewedWithElevation: snapshot.IsAdministrator,
 	}
+	probeBlockers := 0
 	defer func() {
+		// Never offer elevation as the remedy for a known hard blocker. A
+		// permission-limited plan is still blocked and only permits a new review.
+		plan.RequiresPrivilegedReview = !snapshot.IsAdministrator && probeBlockers > 0 && probeBlockers == len(plan.Blockers)
 		for index := range plan.Actions {
 			if profile.sessionID != "" && plan.Actions[index].Mutating {
 				plan.Actions[index].RequiresElevation = true
@@ -91,6 +98,9 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 	}
 	if configuresSSH && snapshot.SSHPolicyError != "" {
 		plan.Blockers = append(plan.Blockers, snapshot.SSHPolicyError)
+		if snapshot.sshPolicyAccessDenied {
+			probeBlockers++
+		}
 	}
 	if configuresSSH && profile.firewallPolicy() != FirewallStrict && profile.SSH.PasswordAuthentication {
 		plan.Blockers = append(plan.Blockers, "The selected firewall policy requires key-only SSH.")
@@ -152,6 +162,14 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		plan.Warnings = append(plan.Warnings, "SSH hardening is not selected; SSH access, authorization and firewall were left unchanged.")
 		return plan
 	}
+	if checksSELinuxPort(profile, snapshot.Platform) && snapshot.selinuxValidatedPort != profile.SSH.Port {
+		reason := snapshot.selinuxPortError
+		if reason == "" {
+			reason = fmt.Sprintf("SELinux policy for TCP %d has not been checked; run Check before Apply.", profile.SSH.Port)
+		}
+		plan.Blockers = append(plan.Blockers, reason)
+		return plan
+	}
 	if snapshot.SSHPolicyNotInitialized {
 		plan.Warnings = append(plan.Warnings, "The target has no SSH policy file yet. Apply will use the inspected default template shipped with the registered sshd.")
 	}
@@ -162,16 +180,28 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		!snapshot.SSHConfigValid || !snapshot.SSHAuthenticationChecked || snapshot.SSHAdminScopeDrift ||
 		snapshot.SSHPasswordAuthentication != profile.SSH.PasswordAuthentication ||
 		snapshot.SSHKbdInteractiveAuthentication || !snapshot.SSHPubkeyAuthentication
+	// An unprivileged macOS sshd -T often cannot read host keys. Do not
+	// present an unobserved authentication policy as a configuration change.
+	unknownMacPolicy := snapshot.Platform == PlatformMacOS && !snapshot.IsAdministrator && !snapshot.SSHAuthenticationChecked && snapshot.SSHPolicyError == ""
+	if unknownMacPolicy {
+		configDrift = false
+		probeBlockers++
+		plan.Blockers = append(plan.Blockers, "Effective macOS SSH authentication and key paths could not be inspected. Review a fresh administrator plan before changing SSH.")
+	}
 	if !profile.SSH.PasswordAuthentication && len(profile.SSH.PublicKeys) == 0 {
 		switch {
+		case unknownMacPolicy && !snapshot.AuthorizedKeysChecked:
+			// The effective key path is part of the privileged review above.
 		case !snapshot.AuthorizedKeysChecked:
+			probeBlockers++
 			plan.Blockers = append(plan.Blockers, "Password authentication is disabled, but the existing authorized_keys file could not be verified. Declare a controller public key or fix access before Apply.")
 		case snapshot.AuthorizedKeysCount == 0:
 			plan.Blockers = append(plan.Blockers, "Password authentication is disabled and no usable public key exists. Declare at least one controller public key before Apply.")
 		}
 	}
 	keysDrift := len(profile.SSH.PublicKeys) > 0 && snapshot.AuthorizedKeysChecked && !snapshot.AuthorizedKeysMatch
-	if len(profile.SSH.PublicKeys) > 0 && !snapshot.AuthorizedKeysChecked {
+	if len(profile.SSH.PublicKeys) > 0 && !snapshot.AuthorizedKeysChecked && !unknownMacPolicy {
+		probeBlockers++
 		plan.Blockers = append(plan.Blockers, "The target authorized_keys file could not be verified. Fix its permissions or run Check with sufficient access before applying.")
 	}
 	// Populate the new key path before reloading sshd with an authorization
@@ -185,7 +215,11 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 	if keysDrift && !snapshot.SSHAdminScopeDrift {
 		plan.Actions = append(plan.Actions, configureKeysAction(profile, snapshot))
 	}
+	beforeFirewall := len(plan.Blockers)
 	planFirewall(&plan, profile, snapshot)
+	if snapshot.firewallReadLimited && !snapshot.Firewall.Checked && supportedFirewallProvider(snapshot.Platform, snapshot.Firewall.Provider) {
+		probeBlockers += len(plan.Blockers) - beforeFirewall
+	}
 	if !snapshot.SSHService.Running || snapshot.SSHService.StartPolicy == "disabled" {
 		plan.Actions = append(plan.Actions, enableSSHAction(profile, snapshot))
 	}
@@ -394,6 +428,9 @@ func riskRank(r Risk) int {
 func stateDir(profile Profile) string {
 	if profile.Advanced.StateDir != "" {
 		return profile.Advanced.StateDir
+	}
+	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
+		return "/var/lib/ssh-launchpad/journals"
 	}
 	return filepath.Join(".", "artifacts")
 }

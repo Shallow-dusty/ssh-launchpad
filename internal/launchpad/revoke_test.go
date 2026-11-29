@@ -75,6 +75,31 @@ func TestRevokePreservesLaterSSHPolicyAndRetryPreimage(t *testing.T) {
 	}
 }
 
+func TestRevokeBlocksOnForwardedOrCurrentSSHEvidence(t *testing.T) {
+	for _, forwarded := range []bool{true, false} {
+		name := "current session"
+		if forwarded {
+			name = "forwarded FromSSH after environment reset"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SSH_CLIENT", "")
+			t.Setenv("SSH_CONNECTION", "")
+			t.Setenv("SSH_TTY", "")
+			if !forwarded {
+				t.Setenv("SSH_TTY", "/dev/pts/0")
+			}
+			e := Executor{AdministratorCheck: func(context.Context, Platform) bool { return true },
+				MutationLock: func() (func(), error) { t.Fatal("revoke reached mutation lock"); return nil, nil }}
+			for _, allow := range []bool{false, true} {
+				report, err := e.Revoke(context.Background(), "fixture", RevokeOptions{Confirmed: true, FromSSH: forwarded, AllowSelfCut: allow})
+				if err == nil || report.ExitCode != ExitSelfCutBlocked || report.ReasonCode != ReasonSelfCutBlocked {
+					t.Fatalf("unsafe revoke was not blocked: %+v %v", report, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRemoveOnlyExactSessionKeyComment(t *testing.T) {
 	key := strings.Fields(syntaxTestPublicKey)
 	marker := keyMarker("fixture")

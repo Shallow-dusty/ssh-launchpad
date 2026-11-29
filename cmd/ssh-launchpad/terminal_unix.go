@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-
-	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
 
 func configureTerminal() func() { return func() {} }
@@ -19,10 +17,6 @@ func systemLanguage() language {
 		return langZH
 	}
 	return langEN
-}
-
-func elevateAndApply(profile launchpad.Profile, options launchpad.ApplyOptions, lang language) (bool, int, error) {
-	return executeElevatedRequest(profile, options, lang, false)
 }
 
 func sudoWithoutPrompt(ctx context.Context) bool {

@@ -1,0 +1,18 @@
+schemaVersion: 1
+name: example-macos-lan-host
+target:
+  platform: macos
+ssh:
+  enabled: true
+  port: 22
+  publicKeys:
+    # Replace this example key with the controller's real .pub key.
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB example-replace-with-controller-key
+  passwordAuthentication: false
+transport:
+  mode: lan
+  install: false
+exposure:
+  mode: lan
+  # macOS does not support managed port/CIDR rules. Restrict access separately.
+  firewallPolicy: none

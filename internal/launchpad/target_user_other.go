@@ -31,11 +31,27 @@ func targetUserHome() (string, error) {
 }
 
 func targetUserIdentity() (string, bool) {
-	name := strings.TrimSpace(os.Getenv("SUDO_USER"))
-	if name == "" {
-		if account, err := user.Current(); err == nil {
-			name = account.Username
+	account, err := user.Current()
+	if name := strings.TrimSpace(os.Getenv("SUDO_USER")); os.Geteuid() == 0 && name != "" {
+		account, err = user.Lookup(name)
+		if err != nil {
+			return name, false
 		}
 	}
-	return name, os.Geteuid() == 0
+	if err != nil {
+		return "", false
+	}
+	if account.Uid == "0" {
+		return account.Username, true
+	}
+	ids, err := account.GroupIds()
+	if err == nil {
+		for _, id := range ids {
+			group, err := user.LookupGroupId(id)
+			if err == nil && (group.Name == "admin" || group.Name == "sudo" || group.Name == "wheel") {
+				return account.Username, true
+			}
+		}
+	}
+	return account.Username, false
 }

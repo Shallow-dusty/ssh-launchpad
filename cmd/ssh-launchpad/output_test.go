@@ -1,12 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
+
+func TestReadOnlySummaryDoesNotClaimReady(t *testing.T) {
+	var b bytes.Buffer
+	writeSimpleCheck(&b, launchpad.Report{Success: true, Snapshot: &launchpad.Snapshot{
+		SSHServer: launchpad.Capability{Installed: true}, SSHService: launchpad.ServiceState{Running: true},
+	}})
+	if s := b.String(); strings.Contains(s, tr("ready")) || !strings.Contains(s, tr("unverified")) || !strings.Contains(s, tr("checkComplete")) {
+		t.Fatalf("misleading inventory: %q", s)
+	}
+}
 
 func TestCLIUsesReasonMetadataRatherThanErrorWords(t *testing.T) {
 	previous := currentLanguage

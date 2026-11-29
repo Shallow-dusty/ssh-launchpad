@@ -37,6 +37,7 @@ and [platform support](docs/platform-support.md) for the execution contract.
 
 Dated evidence records (not duplicated here):
 
+- [Devin host reports and post-v1.0.0 regression verification](docs/records/devin-host-regression-2026-11-29.md) — unreleased working tree; includes a native Linux SSH/lock check.
 - [Unified v1.0.0 integration and release record, 2026-11-29](docs/records/unified-v1-release-2026-11-29.md)
 - [Code consolidation and security refresh, 2026-10-09](docs/records/code-consolidation-2026-10-09.md)
 - [Real-machine acceptance, 2026-09-15/16](docs/records/acceptance-2026-09.md)

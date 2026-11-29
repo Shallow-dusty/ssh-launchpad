@@ -9,6 +9,14 @@ func planFirewall(plan *Plan, profile Profile, snapshot Snapshot) {
 		plan.Warnings = append(plan.Warnings, "Firewall not managed by request. Confirm network exposure independently; SSH remains public-key only.")
 		return
 	}
+	if snapshot.Platform == PlatformLinux || snapshot.Platform == PlatformWSL {
+		for _, probeError := range snapshot.ProbeErrors {
+			if reason, ok := strings.CutPrefix(probeError, "firewall: "); ok && reason != "" {
+				plan.Blockers = append(plan.Blockers, "Firewall check failed: "+reason)
+				return
+			}
+		}
+	}
 	scopes := exposureScopes(profile, snapshot)
 	if policy == FirewallScopedAssist {
 		plan.Warnings = append(plan.Warnings, "Scoped assist verifies the scoped allow rule only. Foreign or centrally managed rules are preserved and can allow additional access.")

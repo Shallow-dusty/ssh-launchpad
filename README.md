@@ -49,7 +49,7 @@ SSH Launchpad 是跨平台 SSH 远程协助与接入工具，把**一次性端�
 1. **Windows 桌面**：从 [最新 Release](https://github.com/Shallow-dusty/ssh-launchpad/releases/latest) 下载 `SSH-Launchpad_*_Windows_x64_Installer_UNSIGNED.exe`，按「检查 → 准备安装 → 完成」三步向导执行。普通用户即可启动，仅实际修改系统时请求 Windows UAC。
 2. **无桌面 / 跨平台 Portable**：下载对应平台的 `SSH-Launchpad_*_Portable.{zip,tar.gz}`，完整解压后运行：
    - Windows：双击 `开始使用 SSH Launchpad.cmd`（或 `Start SSH Launchpad.cmd`）
-   - macOS：运行 `Start SSH Launchpad.command` 或直接调用 `ssh-launchpad`
+   - macOS：优先按[校验后从终端启动](docs/offline-help.zh-CN.md#macos从终端启动-portable)操作（包内也有「离线帮助-中文.md」）。若 Gatekeeper 拒绝双击 `.command`，不要关闭保护。手写配置请从 [macOS 示例](profiles/macos-example.yaml)开始。
    - Linux / WSL：运行 `ssh-launchpad`（桌面环境提供 `ssh-launchpad.desktop`）
 3. **包管理器清单**：Release 资产同时发布经校验和生成的 Homebrew Formula (`ssh-launchpad.rb`) 与 Scoop Manifest (`ssh-launchpad.json`)。
 
@@ -100,6 +100,8 @@ ssh-launchpad verify --profile profiles/example.yaml --output verify.json
 ## English summary
 
 Download the latest release (`v1.0.0`) from [GitHub Releases](https://github.com/Shallow-dusty/ssh-launchpad/releases/latest). Use the Windows Studio installer (`SSH-Launchpad_*_Windows_x64_Installer_UNSIGNED.exe`), a cross-platform portable bundle, or the checksum-verifying `install.sh` / `install.ps1` launchers.
+
+On macOS, use the [checksum-verified Terminal instructions](docs/offline-help.en.md#macos-portable-from-terminal) and the [macOS example profile](profiles/macos-example.yaml), not the generic port-2222 profile.
 
 For assisted sessions, the controller mints a one-use, end-to-end encrypted access code (`ssh-launchpad host create --json`), the target reviews and approves components before applying (`join` or Studio's access-code mode), and either side closes cleanly with `revoke` and `host close`. See [Agent CLI and MCP contract](docs/agent-contract.md) and [Hub deployment](docs/hub-deployment.md).
 

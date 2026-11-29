@@ -37,6 +37,7 @@
 记录当时节点的发现、改动与验证结果；后续验收追加独立日期记录并更新 STATUS 摘要，
 不把历史记录里的“当时未完成”直接当作今天的待办。
 
+- [2026-11-29 Devin 三平台实机报告与回归清单](records/devin-host-regression-2026-11-29.md)
 - [2026-11-29 Unified v1.0.0 合并与发布记录](records/unified-v1-release-2026-11-29.md)
 - [2026-10-08/09 代码收敛、安全升级与本地回归](records/code-consolidation-2026-10-09.md)
 - [2026-09-15/16 真机验收](records/acceptance-2026-09.md)

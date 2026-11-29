@@ -67,6 +67,7 @@ func TestPlannerDetectsSelfCut(t *testing.T) {
 	p.SSH.Port = 2222
 	s := healthySnapshot(PlatformLinux)
 	s.SessionTransport = "ssh"
+	s.selinuxValidatedPort = p.SSH.Port
 	plan := (Planner{}).Build(p, s)
 	if !plan.SelfCutDetected {
 		t.Fatal("expected self-cut detection")

@@ -116,6 +116,9 @@ if ($releaseLayout) {
         ) {
             throw "Package smoke check failed: $($unixAsset.Name) .command launcher is not mode 0755"
         }
+        if ($unixAsset.Name -match '_macOS_' -and -not ($listing -cmatch '/profiles/macos-example\.yaml$')) {
+            throw "Package smoke check failed: $($unixAsset.Name) is missing profiles/macos-example.yaml"
+        }
     }
 
     $bootstrap = $assets | Where-Object Name -Like 'ssh-launchpad_*_bootstrap.zip' | Select-Object -First 1

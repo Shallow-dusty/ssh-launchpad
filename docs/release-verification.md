@@ -1,10 +1,13 @@
 # Release checklist
 
-Run from a clean checkout before tagging:
+Run from a clean checkout before tagging, using the pinned pnpm version and
+ShellCheck minimum from [Development](development.md):
 
 ```text
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend exec playwright install chromium
+cd frontend
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+cd ..
 node scripts/check.mjs release
 go test . -run TestReleaseVersionConsistency -count=1
 wails build
@@ -12,10 +15,12 @@ wails build
 
 Then:
 
-1. Build release assets with `scripts/package-release.ps1`; build the Windows
+1. Install Syft on `PATH` for the required SBOM, then build release assets with `scripts/package-release.ps1`; build the Windows
    installer via `scripts/build-windows-installer.ps1` when shipping it.
 2. Verify every entry in `SHA256SUMS` (also published as `checksums.txt`) and check each archive's file
    list for stray files (logs, journals, real profiles, host identities).
+   Both macOS bundles must include `profiles/macos-example.yaml` and the
+   offline help's checksum-verified Terminal instructions.
 3. Update `CHANGELOG.md`, align `VERSION`, `frontend/package.json`, `wails.json`,
    `internal/launchpad/types.go`, and script defaults, and add
    `.github/release-notes-<tag>.md` — the release workflow deliberately fails

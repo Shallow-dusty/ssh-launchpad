@@ -2,9 +2,11 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -35,31 +37,39 @@ func runWizard(options globalOptions) int {
 		fmt.Fprintln(os.Stderr, friendlyError(checkErr))
 		return finishWizard(reader, checkReport.ExitCode)
 	}
-	if checkReport.Snapshot != nil {
-		profile.Transport.Install = !checkReport.Snapshot.Tailscale.Installed
-	}
 	if choice == "3" {
 		return finishWizard(reader, checkReport.ExitCode)
 	}
 
+	fmt.Printf("\n%s\n%s\n", tr("recommendTitle"), tr("recommendTailnet"))
+	if err := configureWizardNetwork(reader, &profile, checkReport.Snapshot); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return finishWizard(reader, launchpad.ExitInvalidProfile)
+	}
 	if err := configureControllerKey(reader, &profile); err != nil {
 		fmt.Fprintln(os.Stderr, friendlyError(err))
 		return finishWizard(reader, launchpad.ExitInvalidProfile)
 	}
-	fmt.Printf("\n%s\n%s\n", tr("recommendTitle"), tr("recommendTailnet"))
 	planReport, planErr := executeStage(launchpad.StagePlan, profile, launchpad.ApplyOptions{}, false)
 	if planErr != nil {
 		fmt.Fprintln(os.Stderr, friendlyError(planErr))
 		return finishWizard(reader, planReport.ExitCode)
 	}
 	if planReport.Plan != nil && planReport.Plan.NoChanges {
-		fmt.Printf("\n%s %s\n", glyph("[OK]", "✓"), tr("alreadyReady"))
 		verify, _ := executeStage(launchpad.StageVerify, profile, launchpad.ApplyOptions{}, false)
+		if verify.Success {
+			fmt.Printf("\n%s %s\n", glyph("[OK]", "✓"), tr("alreadyReady"))
+		}
 		printVerifyNextSteps(verify, profile)
 		return finishWizard(reader, verify.ExitCode)
 	}
 	printPlainPlan(planReport)
-	if planReport.Plan != nil && len(planReport.Plan.Blockers) > 0 {
+	if planReport.Plan != nil {
+		for _, warning := range planReport.Plan.Warnings {
+			fmt.Printf("! %s\n", warning)
+		}
+	}
+	if planReport.Plan != nil && len(planReport.Plan.Blockers) > 0 && !planReport.Plan.RequiresPrivilegedReview {
 		for _, blocker := range planReport.Plan.Blockers {
 			fmt.Fprintf(os.Stderr, "! %s\n", blocker)
 		}
@@ -87,7 +97,8 @@ func runWizard(options globalOptions) int {
 			fmt.Printf("%s\n", tr("permissionCancelled"))
 			return finishWizard(reader, launchpad.ExitNeedsElevation)
 		}
-		_, code, applyErr = elevateAndApply(profile, applyOptions, currentLanguage)
+		apply, applyErr = executeElevatedReport(context.Background(), profile, applyOptions, reader, os.Stderr, runtime.GOOS == "windows")
+		code = apply.ExitCode
 	}
 	if applyErr != nil || code != launchpad.ExitOK {
 		fmt.Fprintf(os.Stderr, "\n%s\n", friendlyError(applyErr))
@@ -99,6 +110,33 @@ func runWizard(options globalOptions) int {
 		fmt.Fprintln(os.Stderr, friendlyError(verifyErr))
 	}
 	return finishWizard(reader, verify.ExitCode)
+}
+
+func configureWizardNetwork(reader *bufio.Reader, profile *launchpad.Profile, snapshot *launchpad.Snapshot) error {
+	if snapshot == nil {
+		return nil
+	}
+	profile.Transport.Install = !snapshot.Tailscale.Installed
+	if snapshot.Platform != launchpad.PlatformLinux && snapshot.Platform != launchpad.PlatformWSL {
+		return nil
+	}
+	profile.Download.Strategy = "package-manager"
+	if snapshot.Tailscale.Online {
+		return nil
+	}
+	fmt.Printf("\n%s\n  1. %s\n  2. %s\n", tr("linuxNetworkChoice"), tr("linuxNetworkTailnet"), tr("linuxNetworkLAN"))
+	switch prompt(reader, tr("choicePrompt"), "1") {
+	case "1":
+		return nil
+	case "2":
+		profile.Transport = launchpad.TransportProfile{Mode: "lan"}
+		profile.Exposure.Mode = "lan"
+		// This is a new plan, not a fallback inside Apply. The planner still
+		// requires scoped firewall evidence and enforces the self-cut gate.
+		return nil
+	default:
+		return errors.New(tr("invalidChoice"))
+	}
 }
 
 func configureControllerKey(reader *bufio.Reader, profile *launchpad.Profile) error {

@@ -20,15 +20,15 @@ export function commandsFor(group, platform = process.platform) {
     case "go": return [
       ["go", "test", "-p", "1", "./..."],
       ["go", "vet", "./..."],
-      ["go", "build", "-trimpath", "-o", `build/bin/ssh-launchpad${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad"],
+      ["go", "build", "-trimpath", "-o", `build/bin/cli/ssh-launchpad${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad"],
       ["go", "build", "-trimpath", "-o", `build/bin/ssh-launchpad-hub${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad-hub"]
     ];
     case "hub-container": return [[process.execPath, "scripts/check-hub-container.mjs"]];
     case "race": return [["go", "test", "-p", "1", "-race", "./..."]];
-    case "types": return [["pnpm", "--dir", "frontend", "run", "typecheck"]];
+    case "types": return [["pnpm", "run", "typecheck"]];
     case "ui": return [
-      ["pnpm", "--dir", "frontend", "audit", "--audit-level", "high"],
-      ["pnpm", "--dir", "frontend", "run", "test:e2e"]
+      ["pnpm", "audit", "--audit-level", "high"],
+      ["pnpm", "run", "test:e2e"]
     ];
     case "docs": return [
       [process.execPath, "--test", "tests/docs-links.test.mjs", "tests/check-runner.test.mjs", "tests/render-package-manifests.test.mjs"],
@@ -37,7 +37,7 @@ export function commandsFor(group, platform = process.platform) {
     case "scripts": return platform === "win32"
       ? [["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/check-pester.ps1"]]
       : [
-        ["shellcheck", "scripts/bootstrap.sh", "scripts/install.sh", "scripts/new-offline-pack.sh", "packaging/launchers/Start SSH Launchpad.command"],
+        ["shellcheck", "scripts/internal/linux-shellcheck.sh", "scripts/bootstrap.sh", "scripts/install.sh", "scripts/new-offline-pack.sh", "packaging/launchers/Start SSH Launchpad.command"],
         ["go", "test", "-p", "1", "./internal/launchpad", "-run", "TestGeneratedUnixCommandSyntaxAndShellCheck", "-count=1"],
         [process.execPath, "--test", "tests/install-unix.test.mjs"]
       ];
@@ -64,7 +64,9 @@ export function executeCommands(commands, root, spawn = spawnSync, platform = pr
     console.log(`[check:${group}] ${argv.join(" ")}`);
     // pnpm is a .cmd shim on Windows. Only this fixed command uses a shell;
     // selections are validated before execution and no user arguments are forwarded.
-    const result = spawn(command, args, { cwd: root, stdio: "inherit", shell: platform === "win32" && command === "pnpm" });
+    // Corepack resolves the packageManager pin from the current directory.
+    const cwd = command === "pnpm" ? path.join(root, "frontend") : root;
+    const result = spawn(command, args, { cwd, stdio: "inherit", shell: platform === "win32" && command === "pnpm" });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`${command} failed (${result.status ?? result.signal ?? "unknown"})`);
   }
@@ -76,7 +78,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const selection = process.argv[2] ?? "quick";
     const commands = selectedCommands(selection);
     const root = fileURLToPath(new URL("../", import.meta.url));
-    fs.mkdirSync(path.join(root, "build", "bin"), { recursive: true });
+    fs.mkdirSync(path.join(root, "build", "bin", "cli"), { recursive: true });
     executeCommands(commands, root);
     console.log(`PASS: ${selection} local checks. No live system acceptance or release publishing was performed.`);
   } catch (error) {

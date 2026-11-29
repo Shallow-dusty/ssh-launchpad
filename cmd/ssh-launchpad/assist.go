@@ -257,6 +257,21 @@ func readCode(in io.Reader) (string, error) {
 }
 
 func runJoin(ctx context.Context, args []string, u assistIO) int {
+	u.in = bufio.NewReader(u.in)
+	return runJoinWith(ctx, args, u, func(state string, interactive bool) assist.Joiner {
+		j := cliJoiner(state, interactive)
+		j.ApplyOverride = func(ctx context.Context, engine *launchpad.Engine, p launchpad.Profile, opts launchpad.ApplyOptions) (launchpad.Report, error) {
+			report, err := engine.ApplySession(ctx, p, opts)
+			if report.ExitCode != launchpad.ExitNeedsElevation || !interactive || opts.NonInteractive {
+				return report, err
+			}
+			return executeElevatedReport(ctx, p, opts, u.in, u.errOut, runtime.GOOS == "windows")
+		}
+		return j
+	}, runtime.GOOS, launchpad.CurrentProcessElevated)
+}
+
+func runJoinWith(ctx context.Context, args []string, u assistIO, newJoiner func(string, bool) assist.Joiner, platform string, elevated func(context.Context) bool) int {
 	f := assistFlags("join")
 	var codeArg string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -270,6 +285,7 @@ func runJoin(ctx context.Context, args []string, u assistIO) int {
 	offline := f.String("offline-dir", "", "verified component cache")
 	wait := f.Duration("wait-human", 0, "wait for OS approval")
 	yes := f.Bool("yes", false, "confirm local changes for this assist session")
+	digest := f.String("plan-digest", "", "digest of the reviewed session plan")
 	dry := f.Bool("dry-run", false, "redeem once and preview without system changes")
 	selfCut := f.Bool("allow-self-cut", false, "allow cutting an existing SSH path")
 	external := f.String("external-verify-target", "", "independent recovery TCP endpoint")
@@ -286,7 +302,7 @@ func runJoin(ctx context.Context, args []string, u assistIO) int {
 	if !*yes && !*dry && (!u.interactive || *stdin) {
 		return u.fail(launchpad.ExitConfirmationRequired, errors.New("join requires explicit --yes or --dry-run before redeeming the one-time code"))
 	}
-	j := cliJoiner(*state, u.interactive)
+	j := newJoiner(*state, u.interactive)
 	var p assist.PreparedJoin
 	var err error
 	switch {
@@ -297,6 +313,12 @@ func runJoin(ctx context.Context, args []string, u assistIO) int {
 	case (*stdin && codeArg != "") || *session != "":
 		return u.fail(launchpad.ExitInvalidProfile, errors.New("choose one access-code source or resume a session"))
 	default:
+		if codeArg == "" && !*stdin {
+			return u.fail(launchpad.ExitInvalidProfile, errors.New("join needs an access code"))
+		}
+		if *dry && platform == "linux" && !elevated(ctx) {
+			return u.fail(launchpad.ExitNeedsElevation, errors.New("a fresh Linux join --dry-run needs root access to inspect SSH and firewall policy; the access code was not redeemed. Re-run from an authorized root session, or preview an existing session with --resume"))
+		}
 		if *stdin {
 			codeArg, err = readCode(u.in)
 			if err != nil {
@@ -317,11 +339,15 @@ func runJoin(ctx context.Context, args []string, u assistIO) int {
 		if err != nil {
 			return u.fail(launchpad.ExitVerificationFailed, err)
 		}
+		if plan.Plan != nil && len(plan.Plan.Blockers) > 0 {
+			plan.Success, plan.ExitCode, plan.ReasonCode = false, launchpad.ExitVerificationFailed, launchpad.ReasonVerificationFailed
+			plan.Error = "Join preview is blocked: " + strings.Join(plan.Plan.Blockers, " ")
+		}
 		u.output(plan)
 		return plan.ExitCode
 	}
 	opts := launchpad.ApplyOptions{Confirmed: *yes, NonInteractive: u.nonInteractive, WaitHuman: *wait,
-		AllowSelfCut: *selfCut, ExternalVerify: *external, AutoRollback: true}
+		AllowSelfCut: *selfCut, ExternalVerify: *external, AutoRollback: true, ExpectedPlanDigest: *digest}
 	if !*yes {
 		plan, err := j.Plan(ctx, p)
 		if err != nil || plan.Plan == nil {
@@ -331,12 +357,16 @@ func runJoin(ctx context.Context, args []string, u assistIO) int {
 		for _, action := range plan.Plan.Actions {
 			fmt.Fprintln(u.errOut, " -", action.Summary)
 		}
-		if len(plan.Plan.Blockers) > 0 {
+		if len(plan.Plan.Blockers) > 0 && !plan.Plan.RequiresPrivilegedReview {
 			u.output(plan)
 			return launchpad.ExitVerificationFailed
 		}
 		fmt.Fprint(u.errOut, "Apply these changes? [y/N] ")
-		answer, _ := bufio.NewReader(u.in).ReadString('\n')
+		reader, ok := u.in.(*bufio.Reader)
+		if !ok {
+			reader = bufio.NewReader(u.in)
+		}
+		answer, _ := reader.ReadString('\n')
 		if !strings.EqualFold(strings.TrimSpace(answer), "y") {
 			return u.fail(launchpad.ExitConfirmationRequired, errors.New("installation declined"))
 		}
@@ -359,11 +389,17 @@ func runRevoke(ctx context.Context, args []string, u assistIO) int {
 	allow := f.Bool("allow-self-cut", false, "allow cutting the active SSH session")
 	external := f.String("external-verify-target", "", "independent recovery endpoint")
 	if err := f.Parse(args); err != nil || f.NArg() != 0 || !ticket.ValidSessionID(*id) {
-		return u.fail(launchpad.ExitInvalidProfile, errors.New("revoke requires --session with a valid local session ID"))
+		err := errors.New("revoke requires --session with a valid local session ID")
+		if u.json {
+			u.output(launchpad.Report{SchemaVersion: launchpad.SchemaVersion, Version: launchpad.Version, Stage: launchpad.StageRevoke,
+				ExitCode: launchpad.ExitInvalidProfile, Error: err.Error()})
+			return launchpad.ExitInvalidProfile
+		}
+		return u.fail(launchpad.ExitInvalidProfile, err)
 	}
 	j := cliJoiner(*state, u.interactive)
 	report, err := j.Revoke(ctx, *id, launchpad.RevokeOptions{Confirmed: *yes, Logout: *logout, NonInteractive: u.nonInteractive,
-		AllowSelfCut: *allow, FromSSH: os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_CLIENT") != "", ExternalVerify: *external})
+		AllowSelfCut: *allow, FromSSH: launchpad.CurrentSessionIsSSH(), ExternalVerify: *external})
 	if err != nil && !u.json {
 		fmt.Fprintln(u.errOut, friendlyError(err))
 	}
@@ -374,21 +410,6 @@ func runRevoke(ctx context.Context, args []string, u assistIO) int {
 func cliJoiner(state string, interactive bool) assist.Joiner {
 	return assist.Joiner{
 		StateDir: state,
-		ApplyOverride: func(ctx context.Context, engine *launchpad.Engine, p launchpad.Profile, opts launchpad.ApplyOptions) (launchpad.Report, error) {
-			report, err := engine.ApplySession(ctx, p, opts)
-			if !shouldElevate(ctx, report, interactive, opts.NonInteractive) {
-				return report, err
-			}
-			elevated, elevateErr := executeProtocolRequest(ctx, p.Name, runtime.GOOS == "windows", opts.NonInteractive, func(response string) elevation.Request {
-				req := elevation.NewRequest(p, opts, response, "", string(currentLanguage))
-				req.Operation = launchpad.StageJoin
-				return req
-			})
-			if opts.NonInteractive && elevated.ExitCode == launchpad.ExitNeedsElevation {
-				return report, err
-			}
-			return elevated, elevateErr
-		},
 		RevokeOverride: func(ctx context.Context, id string, options launchpad.RevokeOptions) (launchpad.Report, error) {
 			report, err := (launchpad.Executor{}).Revoke(ctx, id, options)
 			if !shouldElevate(ctx, report, interactive, options.NonInteractive) {

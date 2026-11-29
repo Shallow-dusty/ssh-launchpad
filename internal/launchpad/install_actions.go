@@ -1,8 +1,11 @@
 package launchpad
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 )
@@ -59,7 +62,11 @@ func installSSHAction(profile Profile, snapshot Snapshot) Action {
 		a.Reason = "Restore the built-in macOS OpenSSH components before continuing."
 		a.Command = nil
 	case PlatformLinux, PlatformWSL:
-		a.Command = unixCommand(linuxInstallSSH(snapshot.PackageManager))
+		if command := linuxInstallSSH(snapshot.PackageManager); command != "" {
+			a.Command = unixCommand(command)
+		} else {
+			a.Reason = "No supported native Linux package manager was found. Install the OpenSSH client and server with your distribution's trusted provider, then run Check again."
+		}
 	default:
 		a.Command = nil
 	}
@@ -113,19 +120,58 @@ func installTailscaleAction(profile Profile, snapshot Snapshot) Action {
 		// Homebrew does not support installing a cask as the root helper.
 		a.Reason = "Use the pinned official macOS PKG or install the Homebrew cask as your normal user before Check."
 	case PlatformLinux, PlatformWSL:
-		if profile.Download.Strategy == "package-manager" {
-			switch snapshot.PackageManager {
-			case "apt-get":
-				a.Command = []string{"apt-get", "install", "-y", "tailscale"}
-			case "dnf", "yum":
-				a.Command = []string{snapshot.PackageManager, "install", "-y", "tailscale"}
-			}
-		}
-		if len(a.Command) == 0 {
-			a.Reason = "Install Tailscale from a configured and trusted system repository (apt, dnf or yum), or install a verified offline package manually. No network script is executed."
+		switch {
+		case profile.Download.Strategy == "package-manager" && snapshot.tailscalePackageAvailable &&
+			(snapshot.PackageManager == "apt-get" || snapshot.PackageManager == "dnf" || snapshot.PackageManager == "yum"):
+			a.Command = []string{snapshot.PackageManager, "install", "-y", "tailscale"}
+		case profile.Download.Strategy == "package-manager" && snapshot.PackageManager == "apt-get":
+			a.Reason = "No Tailscale candidate was found in local APT metadata. Configure the trusted repository for your distribution and refresh its metadata, or install Tailscale manually. " + linuxTailscalePrerequisite
+		default:
+			a.Reason = linuxTailscalePrerequisite
 		}
 	}
 	return a
+}
+
+const linuxTailscalePrerequisite = "Install Tailscale from a trusted signed repository or verified offline package and make sure tailscaled is running. See https://tailscale.com/kb/1031/install-linux, then run Check again. SSH Launchpad does not add repositories or run remote installation scripts."
+
+func probeAPTTailscalePackage(ctx context.Context, run func(context.Context, time.Duration, string, ...string) ([]byte, error)) bool {
+	// Use existing metadata only. Disabling the disk caches prevents apt-cache
+	// from creating or refreshing binary cache files during Check/Plan.
+	out, err := run(ctx, 5*time.Second, "apt-cache", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=", "--no-all-versions", "show", "tailscale")
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if line == "Package: tailscale" {
+			return true
+		}
+	}
+	return false
+}
+
+// Query only existing RPM metadata. Isolate the package manager's logs and
+// persistent bookkeeping; Check never refreshes repositories or enables one.
+func probeRPMTailscalePackage(ctx context.Context, manager string, run func(context.Context, time.Duration, string, ...string) ([]byte, error)) bool {
+	if manager != "dnf" && manager != "yum" {
+		return false
+	}
+	dir, err := os.MkdirTemp("", "ssh-launchpad-rpm-check-*")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+	out, err := run(ctx, 8*time.Second, manager, "--cacheonly", "--noplugins", "--setopt=logdir="+dir, "--setopt=logfile="+filepath.Join(dir, "yum.log"), "--setopt=persistdir="+dir, "-q", "list", "--available", "tailscale")
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && strings.HasPrefix(fields[0], "tailscale.") {
+			return true
+		}
+	}
+	return false
 }
 
 func supportedPackageStrategy(strategy string) bool {
@@ -151,6 +197,6 @@ func linuxInstallSSH(manager string) string {
 	case "apk":
 		return "apk add --no-cache openssh-client openssh-server"
 	default:
-		return "echo 'No supported package manager detected' >&2; exit 9"
+		return ""
 	}
 }

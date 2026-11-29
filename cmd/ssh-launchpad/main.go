@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"time"
 
 	elevationprotocol "github.com/Shallow-dusty/ssh-launchpad/internal/elevation"
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
@@ -190,19 +189,22 @@ func runStage(stage launchpad.Stage, args []string, options globalOptions) int {
 	report, err := executeStage(stage, profile, applyOptions, *outputPath != "-" && !options.jsonOnly)
 	if stage == launchpad.StageApply && *confirmed {
 		ctx := context.Background()
-		if report.ExitCode == launchpad.ExitNeedsElevation && !options.nonInteractive && isInteractiveTerminal() {
-			report, err = executeElevatedReport(ctx, profile, applyOptions, currentLanguage, runtime.GOOS == "windows")
-		} else if report.HumanAction != nil && report.HumanAction.Code == launchpad.UnixSudoRequired {
-			probe, cancel := context.WithTimeout(ctx, 4*time.Second)
-			ready := sudoWithoutPrompt(probe)
-			cancel()
-			if ready {
-				elevated, elevateErr := executeElevatedReport(ctx, profile, applyOptions, currentLanguage, false)
-				if elevated.ExitCode != launchpad.ExitNeedsElevation {
-					report, err = elevated, elevateErr
-				}
-			}
+		if report.ExitCode == launchpad.ExitNeedsElevation && !options.nonInteractive && !options.jsonOnly && isInteractiveTerminal() {
+			report, err = executeElevatedReport(ctx, profile, applyOptions, os.Stdin, os.Stderr, runtime.GOOS == "windows")
 		}
+	}
+	explicitOutput := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "output" {
+			explicitOutput = true
+		}
+	})
+	if stage == launchpad.StageCheck && !explicitOutput && !options.jsonOnly && !options.nonInteractive && isInteractiveTerminal() {
+		printSimpleCheck(report)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, friendlyError(err))
+		}
+		return report.ExitCode
 	}
 	if writeErr := writeReport(*outputPath, report); writeErr != nil {
 		fmt.Fprintln(os.Stderr, friendlyError(writeErr))
@@ -262,6 +264,8 @@ func runElevatedApply(args []string) int {
 	ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
 	engine := launchpad.NewEngine(nil)
 	switch request.Operation {
+	case launchpad.StagePlan:
+		report, runErr = elevationprotocol.Review(ctx, engine, request)
 	case launchpad.StageRollback:
 		report, runErr = engine.Executor.RollbackVerified(ctx, request.JournalPath, request.JournalDigest)
 	case launchpad.StageRevoke:

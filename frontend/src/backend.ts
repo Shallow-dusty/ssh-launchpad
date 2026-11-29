@@ -114,6 +114,12 @@ function createPreviewBackend(): Backend {
     resumeAccessSession: async () => preview(),
     runAccessSession: async (request) => {
       if (!request.confirmed || request.token !== "preview-only") throw new Error("preview confirmation required");
+      const digest = JSON.stringify([request.selection, request.firewallPolicy]);
+      if (!request.planDigest) return { ...sampleReport("join"), stage: "plan", connection: undefined, plan: {
+        timestamp: new Date().toISOString(), profileName: "preview", digest, platform: "windows", readOnly: true,
+        highestRisk: "low", noChanges: true, selfCutDetected: false, actions: []
+      } };
+      if (request.planDigest !== digest) throw new Error("preview plan changed");
       return sampleReport("join");
     },
     discardAccessCode: async () => {},

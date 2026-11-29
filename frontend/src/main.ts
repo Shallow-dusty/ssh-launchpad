@@ -230,6 +230,7 @@ function bindPageEvents(): void {
     }
     openInstallDialog();
   });
+  document.querySelector("#review-with-permission")?.addEventListener("click", () => void beginSafeInstall(true));
   document.querySelector("#test-now")?.addEventListener("click", () => void runVerify());
   document.querySelector("#verify-again")?.addEventListener("click", () => void runVerify());
   document.querySelector("#copy-command")?.addEventListener("click", () => void copyConnectionCommand());

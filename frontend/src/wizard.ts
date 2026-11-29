@@ -154,22 +154,23 @@ export function createWizard(context: ControllerContext) {
     requestAnimationFrame(() => ack.focus());
   }
 
-  async function beginSafeInstall(): Promise<void> {
+  async function beginSafeInstall(reviewOnly = false): Promise<void> {
     state.installState = "waiting-for-permission";
     state.installError = "";
     state.progress = [];
     renderPage();
     const plan = state.planReport?.plan;
     const request: DesktopRequest = {
-      stage: "apply",
+      stage: reviewOnly ? "plan" : "apply",
       profile: structuredClone(state.profile),
       planDigest: plan?.digest ?? "",
-      confirmed: true,
+      confirmed: !reviewOnly,
       allowSelfCut: false,
       scheduleRisky: false,
       externalVerify: "",
       planNoChanges: plan?.noChanges ?? false,
-      planNeedsElevation: (plan?.actions ?? []).some((action) => action.mutating && action.requiresElevation)
+      planNeedsElevation: plan?.requiresPrivilegedReview || plan?.reviewedWithElevation || (plan?.actions ?? []).some((action) => action.mutating && action.requiresElevation),
+      planReviewedWithElevation: plan?.reviewedWithElevation ?? false
     };
     try {
       state.activeJob = await backend.beginApply(request, {
@@ -241,6 +242,14 @@ export function createWizard(context: ControllerContext) {
     if (job.state === "failed" || !job.report?.success) {
       state.installState = "failed";
       state.installError = friendlyReportError(job.error || job.report?.error || "", job.report);
+      renderPage();
+      return;
+    }
+    if (job.report.stage === "plan") {
+      // UAC authorized a read-only probe, not the reviewed changes. The
+      // next click opens a new confirmation with the privileged digest.
+      state.installState = "idle";
+      state.planReport = job.report;
       renderPage();
       return;
     }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/assist"
@@ -32,6 +33,7 @@ type DesktopJoinRequest struct {
 	Selection      []string                 `json:"selection"`
 	FirewallPolicy launchpad.FirewallPolicy `json:"firewallPolicy"`
 	WaitSeconds    int                      `json:"waitSeconds"`
+	PlanDigest     string                   `json:"planDigest,omitempty"`
 }
 
 type DesktopComponentDefaults struct {
@@ -41,8 +43,11 @@ type DesktopComponentDefaults struct {
 const desktopJoinTTL = 15 * time.Minute
 
 type desktopPrepared struct {
-	join     assist.PreparedJoin
-	deadline time.Time
+	join      assist.PreparedJoin
+	deadline  time.Time
+	plan      launchpad.Report
+	selection []string
+	firewall  launchpad.FirewallPolicy
 }
 
 func (a *App) ComponentDefaults() (DesktopComponentDefaults, error) {
@@ -118,7 +123,9 @@ func (a *App) RunAccessSession(request DesktopJoinRequest) (launchpad.Report, er
 	}
 	a.mu.Lock()
 	prepared, ok := a.accessCodes[request.Token]
-	delete(a.accessCodes, request.Token)
+	if request.PlanDigest != "" {
+		delete(a.accessCodes, request.Token)
+	}
 	a.mu.Unlock()
 	if !ok || !time.Now().Before(prepared.deadline) {
 		return desktopAccessFailure(launchpad.StageJoin, "", launchpad.ExitInvalidProfile, launchpad.ReasonInvalidProfile, "The reviewed access code is no longer available; resume or request a new one."), nil
@@ -127,8 +134,45 @@ func (a *App) RunAccessSession(request DesktopJoinRequest) (launchpad.Report, er
 	if err != nil {
 		return desktopAccessFailure(launchpad.StageJoin, prepared.join.Preview().SessionID, launchpad.ExitInvalidProfile, launchpad.ReasonInvalidProfile, err.Error()), nil
 	}
-	report, runErr := a.assistJoiner(a.runDesktopAssistApply).Run(a.assistContext(), p, launchpad.ApplyOptions{
-		Confirmed: true, AutoRollback: true, WaitHuman: time.Duration(request.WaitSeconds) * time.Second,
+	ctx := a.assistContext()
+	j := a.assistJoiner(nil)
+	if request.PlanDigest == "" {
+		j.ReviewOverride = a.reviewDesktopAssistPlan
+		report, err := j.Plan(ctx, p)
+		if err == nil && report.Success && report.Plan != nil && report.Plan.Digest != "" && !report.Plan.RequiresPrivilegedReview && len(report.Plan.Blockers) == 0 {
+			prepared.plan, prepared.selection, prepared.firewall = report, slices.Clone(request.Selection), request.FirewallPolicy
+			a.mu.Lock()
+			if _, live := a.accessCodes[request.Token]; live {
+				a.accessCodes[request.Token] = prepared
+			}
+			a.mu.Unlock()
+		}
+		if err != nil && report.Error == "" {
+			report.Error = err.Error()
+		}
+		return report, nil
+	}
+	if prepared.plan.Plan == nil || prepared.plan.Plan.Digest != request.PlanDigest ||
+		!slices.Equal(prepared.selection, request.Selection) || prepared.firewall != request.FirewallPolicy {
+		return desktopAccessFailure(launchpad.StageJoin, p.Preview().SessionID, launchpad.ExitConfirmationRequired, launchpad.ReasonPlanChanged, "Review and confirm the current access session plan."), nil
+	}
+	j.ReviewOverride = func(context.Context, *launchpad.Engine, launchpad.Profile, string) (launchpad.Report, error) {
+		return prepared.plan, nil
+	}
+	j.ApplyOverride = func(ctx context.Context, engine *launchpad.Engine, profile launchpad.Profile, opts launchpad.ApplyOptions) (launchpad.Report, error) {
+		if prepared.plan.Plan.ReviewedWithElevation && runtime.GOOS == "windows" && !launchpad.CurrentProcessElevated(ctx) {
+			return a.runDesktopAssistHelper(ctx, launchpad.StageJoin, opts.SessionID, func(response string) (elevationprotocol.Request, error) {
+				req := elevationprotocol.NewRequest(profile, opts, response, "", "")
+				req.Operation = launchpad.StageJoin
+				target, err := launchpad.CurrentWindowsTarget()
+				req.WindowsTarget = target
+				return req, err
+			})
+		}
+		return engine.ApplySession(ctx, profile, opts)
+	}
+	report, runErr := j.Run(ctx, p, launchpad.ApplyOptions{
+		Confirmed: true, ExpectedPlanDigest: request.PlanDigest, AutoRollback: true, WaitHuman: time.Duration(request.WaitSeconds) * time.Second,
 	})
 	if runErr != nil && report.Error == "" {
 		report.Error = runErr.Error()
@@ -169,17 +213,17 @@ func (a *App) assistJoiner(apply func(context.Context, *launchpad.Engine, launch
 	return assist.Joiner{Engine: a.engine, ApplyOverride: apply}
 }
 
-func (a *App) runDesktopAssistApply(ctx context.Context, engine *launchpad.Engine, profile launchpad.Profile, opts launchpad.ApplyOptions) (launchpad.Report, error) {
-	report, err := engine.ApplySession(ctx, profile, opts)
-	if report.ExitCode != launchpad.ExitNeedsElevation {
+func (a *App) reviewDesktopAssistPlan(ctx context.Context, engine *launchpad.Engine, profile launchpad.Profile, sessionID string) (launchpad.Report, error) {
+	report, err := engine.PlanSession(ctx, profile, sessionID)
+	if err != nil || report.Plan == nil || report.Plan.ReviewedWithElevation || report.Plan.NoChanges ||
+		(len(report.Plan.Blockers) != 0 && !report.Plan.RequiresPrivilegedReview) {
 		return report, err
 	}
 	if runtime.GOOS != "windows" {
-		return launchpad.ApplyPermissionReport(report, opts.SessionID)
+		return launchpad.ApplyPermissionReport(report, sessionID)
 	}
-	return a.runDesktopAssistHelper(ctx, launchpad.StageJoin, opts.SessionID, func(response string) (elevationprotocol.Request, error) {
-		req := elevationprotocol.NewRequest(profile, opts, response, "", "")
-		req.Operation = launchpad.StageJoin
+	return a.runDesktopAssistHelper(ctx, launchpad.StagePlan, sessionID, func(response string) (elevationprotocol.Request, error) {
+		req := elevationprotocol.NewPlanRequest(profile, sessionID, response, "", "")
 		target, err := launchpad.CurrentWindowsTarget()
 		req.WindowsTarget = target
 		return req, err

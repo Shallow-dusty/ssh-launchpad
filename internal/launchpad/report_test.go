@@ -63,7 +63,7 @@ func TestDigestAndMutationLockHaveDistinctReasonsButStableExitCodes(t *testing.T
 	defer func() { close(done); <-unlocked }()
 	go func() {
 		defer close(unlocked)
-		_, release, err := mutationContext(context.Background())
+		_, release, err := engine.Executor.mutationContext(context.Background())
 		locked <- err
 		if err == nil {
 			<-done

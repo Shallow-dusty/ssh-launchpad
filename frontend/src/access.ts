@@ -1,4 +1,5 @@
 import type { WireDesktopJoinPreview, WireFirewallPolicy } from "../../build/contracts/wire-types";
+import { planReview } from "./plan-review";
 import { escapeHtml } from "./browser-utils";
 import type { ControllerContext } from "./controller-context";
 import type { AppState } from "./state";
@@ -33,6 +34,8 @@ export function componentCards(prefix: string, available: string[], selected: st
 export function renderAccess(state: AppState, t: Translate): string {
   const preview = state.accessPreview;
   const report = state.accessReport;
+  const plan = report?.stage === "plan" ? report.plan : undefined;
+  const blocked = plan && (!plan.digest || plan.requiresPrivilegedReview || plan.blockers?.length);
   const summary = `${state.accessError ? `<p role="alert" class="access-error">${escapeHtml(state.accessError)}</p>` : ""}
     ${report?.humanAction ? `<div class="info-note" role="status">${escapeHtml(report.humanAction.instruction)}</div>` : ""}
     ${(report?.warnings ?? []).map((message) => `<p class="small-note">${escapeHtml(message)}</p>`).join("")}`;
@@ -48,15 +51,16 @@ export function renderAccess(state: AppState, t: Translate): string {
       <p>Tailnet: <code>${escapeHtml(preview.expectedTailnet)}</code></p>
       ${preview.logEndpoints?.length ? `<p class="small-note">${t("accessTelemetryDestination")} ${preview.logEndpoints.map(escapeHtml).join(", ")}</p>` : ""}
       ${componentCards("access", preview.components ?? [], state.accessSelected, state.accessFirewall, t, state.busy)}
+      ${plan ? planReview(plan, t) : ""}
       <p class="small-note">${t("accessConsentDetails")}</p>
-      <label class="check-row"><input id="access-ack" type="checkbox" ${state.accessAcknowledged ? "checked" : ""} ${state.busy ? "disabled" : ""}/><span>${t("accessConsent")}</span></label>
-      <div class="toolbar"><button id="access-apply" class="button primary" ${state.busy || !state.accessAcknowledged ? "disabled" : ""}>${t("accessApply")}</button></div>
+      <label class="check-row"><input id="access-ack" type="checkbox" ${state.accessAcknowledged ? "checked" : ""} ${state.busy || blocked ? "disabled" : ""}/><span>${t(plan ? "accessConsent" : "accessPlanConsent")}</span></label>
+      <div class="toolbar"><button id="access-apply" class="button primary" ${state.busy || !state.accessAcknowledged ? "disabled" : ""}>${t(plan ? "accessApply" : "accessReviewAction")}</button></div>
     ` : report ? `
       <h2>${t(report.stage === "revoke" && report.success ? "accessRevoked" : report.success ? "accessReady" : "accessAttention")}</h2>
       ${report.connection ? `<div class="command-box"><code>${escapeHtml(report.connection.sshCommand)}</code></div>
         <details><summary>${t("accessConnectionConfig")}</summary><pre>${escapeHtml(report.connection.sshConfig)}</pre></details>`
         : ""}
-      ${report.humanAction && report.sessionId ? `<button id="access-resume" class="button secondary" ${state.busy ? "disabled" : ""}>${t("accessResume")}</button>` : ""}
+      ${(report.humanAction || report.reasonCode === "plan_changed") && report.sessionId ? `<button id="access-resume" class="button secondary" ${state.busy ? "disabled" : ""}>${t("accessResume")}</button>` : ""}
       ${report.sessionId && ((report.stage === "revoke" ? !report.success : (report.manifestPath || report.success))) ? `<div class="toolbar">
         <label class="check-row"><input id="access-logout" type="checkbox" ${state.accessLogout ? "checked" : ""} ${state.busy ? "disabled" : ""}/><span>${t("accessLogout")}</span></label>
         <button id="access-revoke" class="button secondary" ${state.busy ? "disabled" : ""}>${t("accessRevoke")}</button></div>` : ""}
@@ -105,6 +109,7 @@ export function createAccess(context: ControllerContext, home: () => void) {
     if (state.busy) return;
     if (state.accessPreview) void backend.discardAccessCode(state.accessPreview.token).catch(() => {});
     state.accessPreview = undefined;
+    if (state.accessReport?.stage === "plan") state.accessReport = undefined;
     state.accessError = "";
     home();
   }
@@ -133,11 +138,15 @@ export function createAccess(context: ControllerContext, home: () => void) {
     });
     document.querySelector("#access-apply")?.addEventListener("click", () => {
       if (!state.accessAcknowledged || !state.accessPreview) return;
+      const plan = state.accessReport?.stage === "plan" ? state.accessReport.plan : undefined;
+      if (plan && (!plan.digest || plan.blockers?.length || plan.requiresPrivilegedReview)) return;
       const request = { token: state.accessPreview.token, selection: [...state.accessSelected],
-        firewallPolicy: state.accessFirewall, confirmed: true, waitSeconds: 180 };
+        ...(plan ? { planDigest: plan.digest } : {}), firewallPolicy: state.accessFirewall, confirmed: true, waitSeconds: 180 };
       void task(async () => {
         const report = await backend.runAccessSession(request);
-        state.accessPreview = undefined;
+        state.accessAcknowledged = false;
+        if (!plan && report.success && (report.stage !== "plan" || !report.plan)) throw new Error("Missing plan");
+        if (report.stage !== "plan" || !report.success || !report.plan) state.accessPreview = undefined;
         state.accessReport = report;
         if (!report.success && !report.humanAction) state.accessError = report.error ?? t("accessFailure");
       });
@@ -162,6 +171,11 @@ export function createAccess(context: ControllerContext, home: () => void) {
   }
   function invalidateAcknowledgment() {
     state.accessAcknowledged = false;
+    if (state.accessReport) {
+      state.accessReport = undefined;
+      renderPage();
+      return;
+    }
     const confirm = document.querySelector<HTMLInputElement>("#access-ack");
     const run = document.querySelector<HTMLButtonElement>("#access-apply");
     if (confirm) confirm.checked = false;

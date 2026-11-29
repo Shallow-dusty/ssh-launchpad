@@ -2,7 +2,9 @@ package launchpad
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -14,7 +16,8 @@ func probeUnixFirewall(ctx context.Context, port int, policy FirewallPolicy) (Fi
 	if _, err := exec.LookPath("ufw"); err == nil {
 		out, err := runCommand(ctx, 8*time.Second, "ufw", "status", "verbose")
 		if err != nil {
-			return FirewallState{Provider: "ufw"}, err
+			err = unixFirewallCommandError(out, err)
+			return FirewallState{Provider: "ufw"}, fmt.Errorf("read UFW status: %w", err)
 		}
 		if policy == FirewallScopedAssist {
 			return parseUFWInventoryWithPolicy(string(out), port, true)
@@ -22,13 +25,32 @@ func probeUnixFirewall(ctx context.Context, port int, policy FirewallPolicy) (Fi
 		return parseUFWInventory(string(out), port)
 	}
 	if _, err := exec.LookPath("firewall-cmd"); err == nil {
+		var state FirewallState
+		var err error
 		if policy == FirewallScopedAssist {
-			return probeScopedFirewalld(ctx, port)
+			state, err = probeScopedFirewalld(ctx, port)
+		} else {
+			state, err = probeFirewalld(ctx, port)
 		}
-		return probeFirewalld(ctx, port)
+		return state, err
 	}
 	return FirewallState{}, fmt.Errorf("no supported firewall provider was detected")
 }
+
+var errUnixFirewallAccessDenied = errors.New("administrator access is required to read firewall evidence")
+
+func unixFirewallCommandError(out []byte, err error) error {
+	if err == nil {
+		return nil
+	}
+	message := strings.TrimSpace(string(out))
+	if errors.Is(err, os.ErrPermission) || message == "ERROR: You need to be root to run this script" || strings.HasPrefix(message, "Authorization failed.\n") {
+		return fmt.Errorf("%w: %w", errUnixFirewallAccessDenied, err)
+	}
+	return err
+}
+
+var ufwBlockingDefault = regexp.MustCompile(`(?m)^Default: (deny|reject) \(incoming\),`)
 
 var ufwRule = regexp.MustCompile(`^\s*(\d+)(?:(?:-|:)(\d+))?(?:/tcp)?(?:\s+\(v6\))?\s+ALLOW(?:\s+IN)?\s+(.+?)\s*$`)
 
@@ -37,15 +59,20 @@ func parseUFWInventory(out string, port int) (FirewallState, error) {
 }
 
 func parseUFWInventoryWithPolicy(out string, port int, scoped bool) (FirewallState, error) {
-	s := FirewallState{Provider: "ufw", Enabled: strings.Contains(strings.ToLower(out), "status: active")}
+	s := FirewallState{Provider: "ufw"}
 	fail := func() (FirewallState, error) {
 		return s, fmt.Errorf("UFW contains an unsupported rule or unreadable default policy; review application profiles, raw rules and incoming exposure before Apply")
 	}
-	lower := strings.ToLower(out)
-	if !s.Enabled {
-		return s, fmt.Errorf("UFW is inactive")
+	status, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	switch strings.TrimSpace(status) {
+	case "Status: inactive":
+		return s, fmt.Errorf("UFW is installed but inactive; enable and review UFW before Apply")
+	case "Status: active":
+		s.Enabled = true
+	default:
+		return s, fmt.Errorf("UFW status is unreadable; expected an explicit active or inactive status")
 	}
-	if !scoped && !strings.Contains(lower, "deny (incoming)") && !strings.Contains(lower, "reject (incoming)") {
+	if !scoped && !ufwBlockingDefault.MatchString(out) {
 		return fail()
 	}
 	for _, line := range strings.Split(out, "\n") {
@@ -93,20 +120,26 @@ func probeScopedFirewalld(ctx context.Context, port int) (FirewallState, error) 
 	state := FirewallState{Provider: "firewall-cmd"}
 	query := func(args ...string) (string, error) {
 		out, err := runCommand(ctx, 8*time.Second, "firewall-cmd", args...)
-		return strings.TrimSpace(string(out)), err
+		return strings.TrimSpace(string(out)), unixFirewallCommandError(out, err)
 	}
 	defaultZone, err := query("--get-default-zone")
-	if err != nil || defaultZone == "" {
-		return state, fmt.Errorf("read active firewalld default zone")
+	if err != nil {
+		return state, fmt.Errorf("read firewalld default zone: %w", err)
 	}
 	active, err := query("--get-active-zones")
-	if err != nil || !slices.Contains(strings.Split(active, "\n"), defaultZone) {
+	if err != nil {
+		return state, fmt.Errorf("read firewalld active zones: %w", err)
+	}
+	if defaultZone == "" || !slices.Contains(strings.Split(active, "\n"), defaultZone) {
 		return state, fmt.Errorf("firewalld default zone is not active")
 	}
 	runtime, runErr := query("--zone="+defaultZone, "--list-rich-rules")
 	persisted, diskErr := query("--permanent", "--zone="+defaultZone, "--list-rich-rules")
-	if runErr != nil || diskErr != nil {
-		return state, fmt.Errorf("read firewalld rich rules before changing scoped rules")
+	if runErr != nil {
+		return state, fmt.Errorf("read runtime firewalld rich rules: %w", runErr)
+	}
+	if diskErr != nil {
+		return state, fmt.Errorf("read permanent firewalld rich rules: %w", diskErr)
 	}
 	state.Checked, state.Enabled = true, true
 	found := func(raw string) map[string]bool {
@@ -148,94 +181,6 @@ func probeScopedFirewalld(ctx context.Context, port int) (FirewallState, error) 
 func parseExactTCPPort(spec string, target int) bool {
 	start, _, exact, ok := parsePortSpec(spec)
 	return ok && exact && start == target
-}
-
-func probeFirewalld(ctx context.Context, port int) (FirewallState, error) {
-	s := FirewallState{Provider: "firewall-cmd"}
-	query := func(args ...string) (string, error) {
-		out, err := runCommand(ctx, 8*time.Second, "firewall-cmd", args...)
-		return strings.TrimSpace(string(out)), err
-	}
-	fail := func(detail string, err error) (FirewallState, error) {
-		return s, fmt.Errorf("firewalld inventory is incomplete/unsupported (%s): %v", detail, err)
-	}
-	zones, err := query("--get-active-zones")
-	if err != nil {
-		return fail("active zones", err)
-	}
-	active := []string{}
-	for _, line := range strings.Split(zones, "\n") {
-		if line != "" && line[0] != ' ' && line[0] != '\t' {
-			active = append(active, strings.TrimSpace(line))
-		}
-	}
-	zone, err := query("--get-default-zone")
-	if err != nil || len(active) != 1 || active[0] != zone {
-		return fail("exactly one active default zone is required", err)
-	}
-	for _, args := range [][]string{{"--get-active-policies"}, {"--direct", "--get-all-rules"}, {"--direct", "--get-all-passthroughs"}} {
-		value, err := query(args...)
-		if err != nil || value != "" {
-			return fail("policy/direct rules require manual review", err)
-		}
-	}
-	target, err := query("--zone="+zone, "--get-target")
-	if err != nil || (target != "default" && target != "DROP" && target != "REJECT") {
-		return fail("zone target", err)
-	}
-	// Services, source ports and forwarding need their own adapters. Do not
-	// silently ignore them, including firewalld's stock broad ssh service.
-	for _, flag := range []string{"--list-services", "--list-protocols", "--list-source-ports", "--list-forward-ports"} {
-		value, err := query("--zone="+zone, flag)
-		if err != nil || value != "" {
-			return fail(flag+" must be empty in this supported adapter", err)
-		}
-	}
-	ports, err := query("--zone="+zone, "--list-ports")
-	if err != nil {
-		return fail("ports", err)
-	}
-	for _, value := range strings.Fields(ports) {
-		spec, ok := strings.CutSuffix(value, "/tcp")
-		if !ok {
-			continue
-		}
-		start, end, exact, ok := parsePortSpec(spec)
-		if !ok {
-			return fail("port syntax", nil)
-		}
-		if port >= start && port <= end {
-			s.Ports = []int{port}
-			s.BroadExposure = true
-			if !exact {
-				s.PortRangeRules = append(s.PortRangeRules, value)
-			}
-		}
-	}
-	rich, err := query("--zone="+zone, "--list-rich-rules")
-	if err != nil {
-		return fail("rich rules", err)
-	}
-	// Reload would replace runtime state. Refuse to mutate while persistent
-	// and runtime inventories differ, including unrelated services/ports.
-	for _, flag := range []string{"--list-services", "--list-protocols", "--list-source-ports", "--list-forward-ports", "--list-ports", "--list-rich-rules", "--get-target"} {
-		runtimeValue, runErr := query("--zone="+zone, flag)
-		persistentValue, diskErr := query("--permanent", "--zone="+zone, flag)
-		if runErr != nil || diskErr != nil || runtimeValue != persistentValue {
-			return fail("runtime/persistent drift: "+flag, diskErr)
-		}
-	}
-	parsed, err := parseRichRules(rich, port)
-	if err != nil {
-		return fail("rich rule syntax/action", err)
-	}
-	s.Ports = append(s.Ports, parsed.Ports...)
-	s.Scopes = parsed.Scopes
-	s.BroadExposure = s.BroadExposure || parsed.BroadExposure
-	s.PortRangeRules = append(s.PortRangeRules, parsed.PortRangeRules...)
-	s.Checked = true
-	s.Enabled = true
-	return s, nil
 }
 
 var supportedRichRule = regexp.MustCompile(`^rule family="(ipv4|ipv6)" source address="([^"]+)" port port="([^"]+)" protocol="tcp" accept$`)

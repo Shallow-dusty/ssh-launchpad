@@ -37,6 +37,7 @@ func (OSCommandRunner) Run(ctx context.Context, command []string, output io.Writ
 
 type Executor struct {
 	Runner             CommandRunner
+	MutationLock       func() (func(), error) // nil uses the system lock; injectable for fixture executors
 	Sink               EventSink
 	AdministratorCheck func(context.Context, Platform) bool
 	Delay              func(context.Context, time.Duration) error
@@ -58,6 +59,9 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		report.Error = "Apply requires explicit confirmation."
 		report.Finished = time.Now().UTC()
 		return report, errors.New(report.Error)
+	}
+	if plan.RequiresPrivilegedReview && !e.isAdministrator(ctx, plan.Platform) {
+		return applyNeedsElevation(profile.Name, plan, opts)
 	}
 	if len(plan.Blockers) > 0 {
 		report.ExitCode = ExitVerificationFailed
@@ -101,28 +105,12 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 		}
 		report.Warnings = append(report.Warnings, "The supplied verification endpoint was TCP-reachable before Apply: "+opts.ExternalVerify+". This does not prove channel independence; confirm recovery access and re-check from the controller after the action.")
 	}
-	adminCheck := e.AdministratorCheck
-	if adminCheck == nil {
-		adminCheck = detectAdministrator
+	if containsElevated(plan.Actions) && !e.isAdministrator(ctx, plan.Platform) {
+		return applyNeedsElevation(profile.Name, plan, opts)
 	}
-	if containsElevated(plan.Actions) && !adminCheck(ctx, plan.Platform) {
-		if opts.NonInteractive {
-			code := UnixSudoRequired
-			if plan.Platform == PlatformWindows {
-				code = WindowsUACRequired
-			}
-			return humanActionReport(report, makeHumanAction(plan.Platform, code, opts.SessionID))
-		}
-		report.ExitCode = ExitNeedsElevation
-		report.ReasonCode = ReasonElevationRequired
-		report.Error = "The plan contains elevated actions. Re-run Apply from an administrator/root session."
-		report.Finished = time.Now().UTC()
-		return report, errors.New(report.Error)
-	}
-	ctx, release, lockErr := mutationContext(ctx)
+	ctx, release, lockErr := e.mutationContext(ctx)
 	if lockErr != nil {
-		report.ReasonCode = ReasonMutationBusy
-		return finishReportError(report, ExitConfirmationRequired, lockErr)
+		return mutationFailure(report, lockErr, opts.NonInteractive)
 	}
 	defer release()
 	var session *sessionWrite
@@ -283,6 +271,14 @@ func (e Executor) Apply(ctx context.Context, profile Profile, plan Plan, opts Ap
 			if action.Operation == "authenticate_tailscale" {
 				executionError = redactCredentialText(executionError, profile.Transport.AuthKey)
 			}
+			if plan.Platform == PlatformLinux || plan.Platform == PlatformWSL {
+				switch action.Operation {
+				case "install_tailscale":
+					executionError = "Tailscale package installation failed: " + executionError + ". " + linuxTailscalePrerequisite
+				case "authenticate_tailscale":
+					executionError = "Tailscale sign-in failed: " + executionError + ". Check that tailscaled is running and can reach Tailscale, and ask the controller to check the auth key and expected Tailnet."
+				}
+			}
 			result.Error = executionError
 			report.Results = append(report.Results, result)
 			e.emit(StageApply, action.ID, "error", executionError, &report)
@@ -350,10 +346,9 @@ func (e Executor) RollbackVerified(ctx context.Context, journalPath, expectedDig
 	started := time.Now().UTC()
 	report := newReport(StageRollback, "", started)
 	report.JournalPath = journalPath
-	ctx, release, lockErr := mutationContext(ctx)
+	ctx, release, lockErr := e.mutationContext(ctx)
 	if lockErr != nil {
-		report.ReasonCode = ReasonMutationBusy
-		return finishReportError(report, ExitConfirmationRequired, lockErr)
+		return mutationFailure(report, lockErr, false)
 	}
 	defer release()
 	journal, warnings, err := readJournal(journalPath, expectedDigest)
@@ -520,6 +515,22 @@ func sanitizeTaskID(value string) string {
 		return "action"
 	}
 	return builder.String()
+}
+
+func (e Executor) isAdministrator(ctx context.Context, platform Platform) bool {
+	if e.AdministratorCheck != nil {
+		return e.AdministratorCheck(ctx, platform)
+	}
+	return detectAdministrator(ctx, platform)
+}
+
+func applyNeedsElevation(profile string, plan Plan, opts ApplyOptions) (Report, error) {
+	report, err := failedApplyReport(profile, &plan, ExitNeedsElevation, ReasonElevationRequired,
+		"Administrator privileges are needed to prepare a fresh plan. Review and confirm that plan before Apply.")
+	if !opts.NonInteractive {
+		return report, err
+	}
+	return ApplyPermissionReport(report, opts.SessionID)
 }
 
 func containsElevated(actions []Action) bool {

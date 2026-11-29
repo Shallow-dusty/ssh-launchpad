@@ -59,8 +59,9 @@ Confirmed `apply --non-interactive` reports exit 10 and
 `reasonCode: "needs_human_action"` when the operator is needed. The
 `humanAction.code` identifies Windows UAC approval, Unix sudo approval,
 macOS Remote Login, or macOS Tailscale VPN approval. Verify never elevates.
-The CLI can use existing passwordless Unix sudo authorization without
-prompting; it never opens UAC in non-interactive mode.
+Run automated Plan and Apply in the same authorized administrator session and
+pass the digest of that plan. Non-interactive Apply does not open an approval
+prompt or switch to a more privileged plan behind the caller's back.
 
 For macOS, use `--wait-human 5m` to wait for the Remote Login listener or the
 Tailscale backend. If manual Remote Login must resume later, the existing

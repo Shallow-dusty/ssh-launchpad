@@ -39,7 +39,7 @@ func CheckForUpdate(ctx context.Context) (UpdateInfo, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return UpdateInfo{}, fmt.Errorf("release metadata returned HTTP %d", response.StatusCode)
+		return UpdateInfo{}, releaseStatusError(response)
 	}
 	var payload struct {
 		TagName string `json:"tag_name"`
@@ -60,6 +60,13 @@ func CheckForUpdate(ctx context.Context) (UpdateInfo, error) {
 		URL:            payload.HTMLURL,
 		Channel:        "stable",
 	}, nil
+}
+
+func releaseStatusError(r *http.Response) error {
+	if r.StatusCode == http.StatusTooManyRequests || (r.StatusCode == http.StatusForbidden && (r.Header.Get("X-RateLimit-Remaining") == "0" || r.Header.Get("Retry-After") != "")) {
+		return fmt.Errorf("GitHub API rate limit reached (HTTP %d); retry later or check the project's Releases page", r.StatusCode)
+	}
+	return fmt.Errorf("release metadata returned HTTP %d", r.StatusCode)
 }
 
 func newerVersion(candidate, current string) bool {

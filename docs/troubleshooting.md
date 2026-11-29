@@ -11,6 +11,18 @@
 4. From a separate controller, test KEX and then authentication. Do not infer
    key acceptance from TCP reachability.
 
+## Linux: `sudo: ssh-launchpad: command not found`
+
+`sudo` may use a restricted `secure_path`, especially on RHEL-family systems;
+`/usr/local/bin` can be absent even when the command works as your user. If a
+step requires elevation, use the absolute path to a checksum-verified,
+admin-installed binary in a root-owned directory, for example
+`sudo /usr/local/bin/ssh-launchpad version`. Substitute the actual trusted
+install path. Do not change `sudoers`, forward your user `PATH`, or run a
+binary from a user-writable directory as root to work around this. Run
+read-only commands without elevation unless the diagnostic explicitly requires
+administrator access; Verify never requests elevation.
+
 ## Apply stopped before changing anything
 
 Exit 4 means elevation is required. Exit 5 means confirmation or the reviewed
@@ -50,7 +62,7 @@ ephemeral nodes).
 
 ## Partial failure
 
-The report contains `journalPath` and per-action results. If auto-rollback did
+The report contains `journalPath` and per-action results. On Linux, a root Apply defaults to `/var/lib/ssh-launchpad/journals/`, rather than creating root-owned artifacts in the working directory. An explicit `--journal-dir` or `advanced.stateDir` overrides that default; earlier journals remain at their reported locations. If auto-rollback did
 not finish, run:
 
 ```text
@@ -69,13 +81,21 @@ incomplete recovery. Do not remove journals to suppress these warnings.
 
 ## Supported-policy blockers
 
+- Multiple shared/per-user Windows `AuthorizedKeysFile` paths or an external `AuthorizedKeysCommand` can authorize keys outside the managed file. Plans stop before modifying this policy. Ask the administrator who owns those key sources to review them; do not remove an active authentication path to make a plan pass.
 - Custom SSH Match/ListenAddress, included Port or recursive Include: inspect
   existing policy manually instead of deleting it just to satisfy the wizard.
-- UFW: the adapter reads `status verbose`; custom before/after raw rules or
-  independent nftables/iptables rules are not fully inventoried. Review these
-  externally; no complete firewall safety claim is made for such hosts.
-- firewalld: multiple zones, unsupported services/policies/direct rules and
-  runtime/persistent drift need explicit operator review.
+- UFW: if installed but inactive, strict mode blocks Apply. If UFW is the
+  intended firewall, review its rules and your current access path before
+  enabling it. Custom before/after raw rules or independent nftables/iptables
+  rules are not fully inventoried and need external review.
+- firewalld: the plan identifies the unsupported inventory, drift, or stock
+  service that broadly opens the requested TCP port. Reconcile it separately
+  and preserve your working access path; Launchpad does not remove stock
+  services to make strict mode pass.
+- SELinux: on an enforcing Linux/WSL host, check `semanage port -l` for the
+  requested TCP port under `ssh_port_t`. If the port is missing or the evidence
+  cannot be read, ask the policy administrator to review it or select an
+  approved port, then run Check again. Do not disable SELinux to pass the check.
 - Missing OpenSSH repair is phased: complete installation, then run a fresh
   Check/Plan. An incomplete Verify offers Review remaining changes.
 - A long-running helper is not cancelled by a frontend status deadline. Keep

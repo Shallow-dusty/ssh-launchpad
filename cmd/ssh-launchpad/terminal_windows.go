@@ -12,7 +12,6 @@ import (
 	"unsafe"
 
 	elevationprotocol "github.com/Shallow-dusty/ssh-launchpad/internal/elevation"
-	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
 
 var (
@@ -50,10 +49,6 @@ func systemLanguage() language {
 		return langZH
 	}
 	return langEN
-}
-
-func elevateAndApply(profile launchpad.Profile, options launchpad.ApplyOptions, lang language) (bool, int, error) {
-	return executeElevatedRequest(profile, options, lang, true)
 }
 
 func sudoWithoutPrompt(context.Context) bool { return false }

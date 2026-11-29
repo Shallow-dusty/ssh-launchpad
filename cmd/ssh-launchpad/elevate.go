@@ -1,23 +1,22 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	elevationprotocol "github.com/Shallow-dusty/ssh-launchpad/internal/elevation"
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
 
-func executeElevatedRequest(profile launchpad.Profile, options launchpad.ApplyOptions, lang language, windows bool) (bool, int, error) {
-	report, err := executeElevatedReport(context.Background(), profile, options, lang, windows)
-	return report.Success, report.ExitCode, err
-}
-
-func executeElevatedReport(ctx context.Context, profile launchpad.Profile, options launchpad.ApplyOptions, lang language, windows bool) (launchpad.Report, error) {
+func executeElevatedReport(ctx context.Context, profile launchpad.Profile, options launchpad.ApplyOptions, in io.Reader, out io.Writer, windows bool) (launchpad.Report, error) {
 	if windows && options.JournalDir == "" {
 		programData := os.Getenv("ProgramData")
 		if programData == "" {
@@ -25,8 +24,52 @@ func executeElevatedReport(ctx context.Context, profile launchpad.Profile, optio
 		}
 		options.JournalDir = filepath.Join(programData, "SSH Launchpad")
 	}
-	return executeProtocolRequest(ctx, profile.Name, windows, options.NonInteractive, func(response string) elevationprotocol.Request {
-		return elevationprotocol.NewRequest(profile, options, response, "", string(lang))
+	return reviewThenApply(ctx, profile, options, in, out, func(ctx context.Context, request func(string) elevationprotocol.Request) (launchpad.Report, error) {
+		return executeProtocolRequest(ctx, profile.Name, windows, options.NonInteractive, request)
+	})
+}
+
+type elevationExchange func(context.Context, func(string) elevationprotocol.Request) (launchpad.Report, error)
+
+func reviewThenApply(ctx context.Context, profile launchpad.Profile, options launchpad.ApplyOptions, in io.Reader, out io.Writer, exchange elevationExchange) (launchpad.Report, error) {
+	review, err := exchange(ctx, func(response string) elevationprotocol.Request {
+		return elevationprotocol.NewPlanRequest(profile, options.SessionID, response, "", string(currentLanguage))
+	})
+	if err != nil {
+		return review, err
+	}
+	reject := func(code int, reason launchpad.FailureReason, message string) (launchpad.Report, error) {
+		review.Success, review.ExitCode, review.ReasonCode, review.Error = false, code, reason, message
+		return review, errors.New(message)
+	}
+	if !review.Success || review.Stage != launchpad.StagePlan || review.Plan == nil || !review.Plan.ReviewedWithElevation {
+		return reject(launchpad.ExitNeedsElevation, launchpad.ReasonElevationRequired, "The helper did not return a privileged plan.")
+	}
+	if in == nil || options.NonInteractive {
+		return reject(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, tr("reviewPrivilegedPlan"))
+	}
+	preview := json.NewEncoder(out)
+	preview.SetIndent("", "  ")
+	if err := preview.Encode(review.Plan); err != nil {
+		return reject(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, err.Error())
+	}
+	if len(review.Plan.Blockers) != 0 {
+		return reject(launchpad.ExitVerificationFailed, launchpad.ReasonVerificationFailed, strings.Join(review.Plan.Blockers, " "))
+	}
+	// Require the digest rather than a buffered/pre-entered 'y'. The token
+	// displayed here binds this separate confirmation to the elevated review.
+	fmt.Fprintln(out, tr("reviewPrivilegedPlan"))
+	answer, readErr := bufio.NewReader(in).ReadString('\n')
+	if readErr != nil || !strings.EqualFold(strings.TrimSpace(answer), review.Plan.Digest) {
+		return reject(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, tr("noChanges"))
+	}
+	options.Confirmed, options.ExpectedPlanDigest = true, review.Plan.Digest
+	return exchange(ctx, func(response string) elevationprotocol.Request {
+		request := elevationprotocol.NewRequest(profile, options, response, "", string(currentLanguage))
+		if options.SessionID != "" {
+			request.Operation = launchpad.StageJoin
+		}
+		return request
 	})
 }
 

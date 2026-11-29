@@ -4,11 +4,13 @@ package launchpad
 
 import (
 	"errors"
-	"golang.org/x/sys/windows"
+	"fmt"
 	"runtime"
+
+	"golang.org/x/sys/windows"
 )
 
-func acquireMutationLock() (func(), error) {
+func acquireSystemMutationLock() (func(), error) {
 	// A Win32 mutex must be released by its owning OS thread.
 	runtime.LockOSThread()
 	name, err := windows.UTF16PtrFromString(`Global\SSHLaunchpad-System-Mutation-v1`)
@@ -25,7 +27,13 @@ func acquireMutationLock() (func(), error) {
 	if err != nil || (status != windows.WAIT_OBJECT_0 && status != windows.WAIT_ABANDONED) {
 		windows.CloseHandle(handle)
 		runtime.UnlockOSThread()
-		return nil, errors.New("another SSH Launchpad Apply or Rollback is running")
+		if err != nil {
+			return nil, err
+		}
+		if status == uint32(windows.WAIT_TIMEOUT) {
+			return nil, errMutationBusy
+		}
+		return nil, fmt.Errorf("unexpected system mutation mutex wait status: %d", status)
 	}
 	return func() { _ = windows.ReleaseMutex(handle); _ = windows.CloseHandle(handle); runtime.UnlockOSThread() }, nil
 }

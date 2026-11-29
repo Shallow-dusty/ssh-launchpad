@@ -304,8 +304,8 @@ func TestTailscaleAuthKeyIsRedactedFromFailureAndJournal(t *testing.T) {
 		}},
 	}
 	report, err := executor.Apply(context.Background(), profile, plan, ApplyOptions{Confirmed: true, JournalDir: t.TempDir()})
-	if err == nil || report.Success {
-		t.Fatalf("expected authentication failure: %+v %v", report, err)
+	if err == nil || report.Success || !strings.Contains(report.Error, "Check that tailscaled is running") {
+		t.Fatalf("expected actionable authentication failure: %+v %v", report, err)
 	}
 	for _, value := range []string{report.Error, err.Error(), report.Results[0].Error, report.Results[0].Output} {
 		if strings.Contains(value, profile.Transport.AuthKey) {

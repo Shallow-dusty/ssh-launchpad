@@ -70,11 +70,42 @@ func (e *Engine) Plan(ctx context.Context, profile Profile) (Report, error) {
 }
 
 func (e *Engine) Apply(ctx context.Context, profile Profile, opts ApplyOptions) (Report, error) {
-	ctx, release, lockErr := mutationContext(ctx)
+	// A read-only permission handoff must not create or acquire the system
+	// mutation lock under the unelevated account. Any executable plan is
+	// rebuilt under the lock below, even if this preflight succeeded.
+	if opts.Confirmed && !e.Executor.isAdministrator(ctx, detectPlatform()) {
+		preview, err := e.reviewApply(ctx, profile, opts)
+		if err != nil {
+			return preview, err
+		}
+		plan := preview.Plan
+		// A no-op or definitive refusal has no mutation to serialize. Preserve
+		// its actual outcome instead of requesting root solely to take a lock.
+		if plan.NoChanges || (len(plan.Blockers) > 0 && !plan.RequiresPrivilegedReview) {
+			return e.Executor.Apply(ctx, profile, *plan, opts)
+		}
+		if plan.RequiresPrivilegedReview || (len(plan.Blockers) == 0 && containsElevated(plan.Actions)) {
+			return applyNeedsElevation(profile.Name, *plan, opts)
+		}
+	}
+	ctx, release, lockErr := e.Executor.mutationContext(ctx)
 	if lockErr != nil {
-		return failedApplyReport(profile.Name, nil, ExitConfirmationRequired, ReasonMutationBusy, lockErr.Error())
+		report := newReport(StageApply, profile.Name, time.Now().UTC())
+		report.SessionID = opts.SessionID
+		if errors.Is(lockErr, errMutationNeedsRoot) && !opts.Confirmed {
+			return finishReportError(report, ExitConfirmationRequired, errors.New("Apply requires explicit confirmation"))
+		}
+		return mutationFailure(report, lockErr, opts.NonInteractive)
 	}
 	defer release()
+	planReport, err := e.reviewApply(ctx, profile, opts)
+	if err != nil {
+		return planReport, err
+	}
+	return e.Executor.Apply(ctx, profile, *planReport.Plan, opts)
+}
+
+func (e *Engine) reviewApply(ctx context.Context, profile Profile, opts ApplyOptions) (Report, error) {
 	var planReport Report
 	var err error
 	if opts.SessionID != "" {
@@ -93,7 +124,7 @@ func (e *Engine) Apply(ctx context.Context, profile Profile, opts ApplyOptions) 
 			return failedApplyReport(profile.Name, planReport.Plan, ExitConfirmationRequired, ReasonPlanChanged, "The machine state or profile changed after Plan. Review and confirm the new plan before Apply.")
 		}
 	}
-	return e.Executor.Apply(ctx, profile, *planReport.Plan, opts)
+	return planReport, nil
 }
 
 func failedApplyReport(profile string, plan *Plan, code int, reason FailureReason, message string) (Report, error) {

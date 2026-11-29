@@ -2,16 +2,18 @@ package launchpad
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
 func TestMutationLockBlocksConcurrentMutation(t *testing.T) {
-	ctx, release, err := mutationContext(context.Background())
+	executor := Executor{}
+	ctx, release, err := executor.mutationContext(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	_, nested, err := mutationContext(ctx)
+	_, nested, err := executor.mutationContext(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +28,25 @@ func TestMutationLockBlocksConcurrentMutation(t *testing.T) {
 		}
 		result <- err
 	}()
-	if err := <-result; err == nil {
-		t.Fatal("a concurrent mutation was accepted")
+	if err := <-result; !errors.Is(err, errMutationBusy) {
+		t.Fatalf("expected contention, got %v", err)
+	}
+}
+
+func TestMutationLockFailureClassification(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		code   int
+		reason FailureReason
+	}{
+		{errMutationBusy, ExitConfirmationRequired, ReasonMutationBusy},
+		{errMutationNeedsRoot, ExitNeedsElevation, ReasonElevationRequired},
+		{errors.New("unsafe lock fixture"), ExitPartialFailure, ReasonExecutionFailed},
+	} {
+		report, err := mutationFailure(Report{Stage: StageApply}, tc.err, false)
+		if err == nil || report.ExitCode != tc.code || report.ReasonCode != tc.reason || report.Error != tc.err.Error() {
+			t.Fatalf("misclassified %v: %+v %v", tc.err, report, err)
+		}
 	}
 }
 

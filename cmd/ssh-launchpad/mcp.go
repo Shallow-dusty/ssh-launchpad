@@ -70,7 +70,7 @@ func runMCP(ctx context.Context, input io.Reader, output io.Writer) error {
 		tools = append(tools, mcp.Tool{Name: spec.name, Description: spec.description,
 			InputSchema: map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}})
 	}
-	return mcp.Serve(ctx, input, output, tools, func(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+	return mcp.Serve(ctx, input, output, launchpad.Version, tools, func(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 		for _, spec := range specs {
 			if spec.name != name {
 				continue

@@ -50,7 +50,7 @@ func makeHumanAction(platform Platform, code HumanActionCode, session string) *H
 		action.Instruction = "Have the operator approve the reviewed Apply in an interactive terminal or SSH Launchpad Studio."
 	case UnixSudoRequired:
 		action.Title = "Administrator approval required"
-		action.Instruction = "Have the operator approve the reviewed Apply with sudo in an interactive terminal or run it from an authorized root session."
+		action.Instruction = "Have the operator review and confirm a fresh administrator plan. Use an interactive terminal for sudo approval or run both Plan and Apply from the same authorized root session."
 	case MacOSRemoteLoginTCC:
 		action.Title = "Enable Remote Login in macOS System Settings"
 		action.Instruction = "Open System Settings → General → Sharing and turn on Remote Login. The managed key-only policy is retained while waiting."
@@ -65,6 +65,9 @@ func makeHumanAction(platform Platform, code HumanActionCode, session string) *H
 
 func ApplyPermissionReport(report Report, session string) (Report, error) {
 	platform := detectPlatform()
+	if report.Plan != nil {
+		platform = report.Plan.Platform
+	}
 	code := UnixSudoRequired
 	if platform == PlatformWindows {
 		code = WindowsUACRequired

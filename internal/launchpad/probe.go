@@ -43,7 +43,7 @@ func (SystemProbe) Check(ctx context.Context, profile Profile) (Snapshot, error)
 		s.TargetUser, s.TargetUserIsAdmin = targetUserIdentity()
 	}
 	s.IsAdministrator = detectAdministrator(ctx, platform)
-	s.PackageManager = detectPackageManager()
+	s.PackageManager = detectPackageManager(platform, exec.LookPath)
 	s.SSHClient = probeCapability(ctx, "ssh", "-V")
 
 	probeCtx, cancelProbe := context.WithTimeout(ctx, probeOverallBudget)
@@ -77,7 +77,18 @@ func (SystemProbe) Check(ctx context.Context, profile Profile) (Snapshot, error)
 	}()
 	wg.Wait()
 	s.Network, s.Tailscale, s.Firewall = network, tailscale, firewall
+	if (platform == PlatformLinux || platform == PlatformWSL) &&
+		profile.Transport.Mode == "tailnet" && profile.Transport.Install && profile.Download.Strategy == "package-manager" && !tailscale.Installed {
+		switch s.PackageManager {
+		case "apt-get":
+			s.tailscalePackageAvailable = probeAPTTailscalePackage(probeCtx, runCommand)
+		case "dnf", "yum":
+			s.tailscalePackageAvailable = probeRPMTailscalePackage(probeCtx, s.PackageManager, runCommand)
+		}
+	}
 	if firewallErr != nil {
+		var commandError *exec.ExitError
+		s.firewallReadLimited = !s.IsAdministrator && (errors.Is(firewallErr, errUnixFirewallAccessDenied) || errors.Is(firewallErr, os.ErrPermission) || (platform == PlatformWindows && errors.As(firewallErr, &commandError)))
 		s.ProbeErrors = append(s.ProbeErrors, fmt.Sprintf("firewall: %v", firewallErr))
 	}
 	if ctx.Err() == nil && probeCtx.Err() != nil {
@@ -91,13 +102,18 @@ func (SystemProbe) Check(ctx context.Context, profile Profile) (Snapshot, error)
 	if profile.Target.Platform != PlatformAuto && profile.Target.Platform != platform {
 		s.Warnings = append(s.Warnings, fmt.Sprintf("profile targets %s but this process detected %s", profile.Target.Platform, platform))
 	}
-	if profile.Transport.Mode == "tailnet" && !s.Tailscale.Online {
-		s.Warnings = append(s.Warnings, "Tailnet exposure is requested but Tailscale is not currently online.")
-	}
 	return s, nil
 }
 
 func inspectProbedSSH(ctx context.Context, s *Snapshot, profile Profile) {
+	if checksSELinuxPort(profile, s.Platform) {
+		if err := probeSELinuxPort(ctx, profile.SSH.Port); err != nil {
+			s.selinuxPortError = err.Error()
+			s.ProbeErrors = append(s.ProbeErrors, s.selinuxPortError)
+		} else {
+			s.selinuxValidatedPort = profile.SSH.Port
+		}
+	}
 	s.SSHServer, s.SSHService, s.SSHPort = probeSSHServer(ctx, s.Platform, profile)
 	if s.Platform == PlatformWindows {
 		target, err := resolveWindowsTarget(ctx)
@@ -130,6 +146,7 @@ func inspectProbedSSH(ctx context.Context, s *Snapshot, profile Profile) {
 	}
 	if err != nil {
 		s.SSHPolicyError = err.Error()
+		s.sshPolicyAccessDenied = errors.Is(err, os.ErrPermission)
 		return
 	}
 	s.windowsStockAdminMatch = evidence.windowsStockAdmin
@@ -206,19 +223,18 @@ func detectPlatform() Platform {
 	}
 }
 
-func detectSessionTransport() string {
-	if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_CLIENT") != "" {
-		return "ssh"
+func detectPackageManager(platform Platform, lookPath func(string) (string, error)) string {
+	var candidates []string
+	switch platform {
+	case PlatformLinux, PlatformWSL:
+		candidates = []string{"apt-get", "dnf", "yum", "zypper", "pacman", "apk"}
+	case PlatformMacOS:
+		candidates = []string{"brew"}
+	case PlatformWindows:
+		candidates = []string{"winget"}
 	}
-	if os.Getenv("WT_SESSION") != "" {
-		return "terminal"
-	}
-	return "local"
-}
-
-func detectPackageManager() string {
-	for _, name := range []string{"winget", "brew", "apt-get", "dnf", "yum", "zypper", "pacman", "apk"} {
-		if _, err := exec.LookPath(name); err == nil {
+	for _, name := range candidates {
+		if _, err := lookPath(name); err == nil {
 			return name
 		}
 	}

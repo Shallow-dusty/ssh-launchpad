@@ -98,6 +98,7 @@ func TestEngineEventsQueueOfflineThenFlushAfterJoin(t *testing.T) {
 	}
 	engine := launchpad.NewEngine(nil)
 	engine.Executor.Runner = fakeRunner{}
+	engine.Executor.MutationLock = func() (func(), error) { return func() {}, nil }
 	recorder.Attach(engine)
 	plan := launchpad.Plan{Platform: launchpad.PlatformLinux, Actions: []launchpad.Action{{
 		ID: "fixture-action", Operation: "fixture", Summary: "fixture-device " + secret + " " + oauth,

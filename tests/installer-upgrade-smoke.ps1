@@ -83,6 +83,45 @@ try {
         throw "Installed executable ProductVersion '$productVersion' does not match '$UpgradeVersion'."
     }
 
+    $marker = Join-Path $installDirectory '.ssh-launchpad-install'
+    $savedMarker = "$marker.smoke-backup"
+    $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+    try {
+        $uninstallerCopy = Join-Path $scratch.FullName 'uninstall.exe'
+        Copy-Item -LiteralPath ($upgradeEntries[0].UninstallString.Trim('"')) -Destination $uninstallerCopy
+        Move-Item -LiteralPath $marker -Destination $savedMarker
+        # NSIS _?= disables the respawn, so the PID and exit code are those of
+        # the uninstall section. The path must be the final argument and unquoted.
+        $process = Start-Process -FilePath $uninstallerCopy -ArgumentList "/S _?=$installDirectory" -PassThru -WindowStyle Hidden
+        try {
+            if (-not $process.WaitForExit(15000)) {
+                $process.Kill()
+                $process.WaitForExit()
+                throw 'Silent uninstall hung with the install marker missing.'
+            }
+            if ($process.ExitCode -ne 68) {
+                throw "Silent uninstall without marker returned $($process.ExitCode), expected 68."
+            }
+        }
+        finally {
+            $process.Dispose()
+        }
+        foreach ($preserved in @($executable, $sentinel, $programsShortcut, $desktopShortcut, $upgradeEntries[0].PSPath)) {
+            if (-not (Test-Path -LiteralPath $preserved)) {
+                throw "Refused silent uninstall did not preserve: $preserved"
+            }
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $savedMarker) {
+            Move-Item -LiteralPath $savedMarker -Destination $marker
+        }
+        if ($uninstallerCopy -and (Test-Path -LiteralPath $uninstallerCopy)) {
+            Remove-Item -LiteralPath $uninstallerCopy -Force
+        }
+        Remove-Item -LiteralPath $scratch.FullName -Force
+    }
+
     Write-Host "Installer upgrade smoke passed: $BaseVersion -> $UpgradeVersion in $installDirectory"
 }
 finally {

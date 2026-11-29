@@ -18,6 +18,7 @@ type Tool struct {
 type Handler func(context.Context, string, json.RawMessage) (any, error)
 
 type server struct {
+	version string
 	tools   []Tool
 	handler Handler
 	ready   bool
@@ -42,11 +43,11 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-func Serve(ctx context.Context, reader io.Reader, writer io.Writer, tools []Tool, handler Handler) error {
+func Serve(ctx context.Context, reader io.Reader, writer io.Writer, version string, tools []Tool, handler Handler) error {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 8192), 1<<20)
 	encoder := json.NewEncoder(writer)
-	s := server{tools: tools, handler: handler}
+	s := server{version: version, tools: tools, handler: handler}
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -94,7 +95,7 @@ func (s *server) dispatch(ctx context.Context, req request) *response {
 			version = "2025-11-25"
 		}
 		reply.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]string{"name": "ssh-launchpad", "version": "1.0"}}
+			"serverInfo": map[string]string{"name": "ssh-launchpad", "version": s.version}}
 	case "ping":
 		reply.Result = map[string]any{}
 	case "tools/list":

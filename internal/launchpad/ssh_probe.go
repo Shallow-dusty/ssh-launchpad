@@ -194,7 +194,7 @@ func resolveEffectiveAuthorizedKeysPath(configured string, snapshot Snapshot) (s
 	// Windows reports the shared stock path as one value; ordinary per-user
 	// defaults sometimes add .ssh/authorized_keys2 for that same user.
 	if snapshot.Platform == PlatformWindows && len(fields) > 1 && !(len(fields) == 2 && fields[1] == ".ssh/authorized_keys2") {
-		return "", errors.New("unsupported extra Windows authorizedkeysfile paths")
+		return "", errors.New("multiple Windows AuthorizedKeysFile locations could authorize other accounts or keys; review the custom SSH key policy with the host administrator (no key paths will be rewritten)")
 	}
 	if len(fields) == 0 {
 		return "", errors.New("effective authorizedkeysfile is empty")

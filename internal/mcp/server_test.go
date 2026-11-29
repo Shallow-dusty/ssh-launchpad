@@ -20,7 +20,7 @@ func TestStdioInitializationToolsAndNotifications(t *testing.T) {
 	}, "\n")
 	calls := 0
 	var result bytes.Buffer
-	err := Serve(context.Background(), strings.NewReader(messages), &result, []Tool{
+	err := Serve(context.Background(), strings.NewReader(messages), &result, "1.2.3", []Tool{
 		{Name: "check", InputSchema: map[string]any{"type": "object"}},
 	}, func(_ context.Context, name string, input json.RawMessage) (any, error) {
 		calls++
@@ -33,7 +33,7 @@ func TestStdioInitializationToolsAndNotifications(t *testing.T) {
 		t.Fatalf("incorrect stdio dispatch: %d %v", calls, err)
 	}
 	lines := strings.Split(strings.TrimSpace(result.String()), "\n")
-	if len(lines) != 5 || !strings.Contains(lines[0], "2025-06-18") || !strings.Contains(lines[1], `"id":"list"`) ||
+	if len(lines) != 5 || !strings.Contains(lines[0], `"version":"1.2.3"`) || !strings.Contains(lines[0], "2025-06-18") || !strings.Contains(lines[1], `"id":"list"`) ||
 		!strings.Contains(lines[2], "structuredContent") || !strings.Contains(lines[3], "-32602") || !strings.Contains(lines[4], "-32700") {
 		t.Fatalf("invalid MCP protocol framing: %s", result.String())
 	}

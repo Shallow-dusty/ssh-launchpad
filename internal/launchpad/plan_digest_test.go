@@ -8,7 +8,9 @@ import (
 func TestPlanDigestIsStableAcrossGeneratedBackupTimestamps(t *testing.T) {
 	profile := DefaultProfile()
 	profile.SSH.Port = 2222
-	first := (Planner{}).Build(profile, healthySnapshot(PlatformLinux))
+	s := healthySnapshot(PlatformLinux)
+	s.selinuxValidatedPort = profile.SSH.Port
+	first := (Planner{}).Build(profile, s)
 	if len(first.Digest) != 64 || len(first.Actions) == 0 {
 		t.Fatalf("planner did not produce a bound digest: %#v", first)
 	}
@@ -32,7 +34,9 @@ func TestPlanDigestIsStableAcrossGeneratedBackupTimestamps(t *testing.T) {
 func TestPlanDigestChangesWithProfileOrCommand(t *testing.T) {
 	profile := DefaultProfile()
 	profile.SSH.Port = 2222
-	plan := (Planner{}).Build(profile, healthySnapshot(PlatformLinux))
+	s := healthySnapshot(PlatformLinux)
+	s.selinuxValidatedPort = profile.SSH.Port
+	plan := (Planner{}).Build(profile, s)
 
 	changedProfile := profile
 	changedProfile.SSH.Port = 2200

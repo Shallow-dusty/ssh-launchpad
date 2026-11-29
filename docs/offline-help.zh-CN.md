@@ -4,6 +4,27 @@
 
 Windows 桌面用户优先下载安装器，双击安装后按中文向导操作。服务器或无桌面环境请完整解压 portable ZIP，再双击 `开始使用 SSH Launchpad.cmd`。
 
+## macOS：从终端启动 Portable
+
+如果 Finder 提示 `Start SSH Launchpad.command` 已损坏或无法打开，请保留
+Gatekeeper 和隔离属性，不修改系统保护。从本项目 GitHub Release 的**同一标签**
+下载 macOS `.tar.gz` 和 `SHA256SUMS`，放进一个空目录。在该目录打开终端，
+将 `archive` 改成实际下载的文件名（Apple 芯片选 `ARM64`，Intel 选 `x64`，注意版本号）：
+
+```sh
+archive='SSH-Launchpad_1.0.0_macOS_ARM64_Portable.tar.gz'
+entry=$(awk -v name="$archive" '$2 == name && NF == 2 && length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS) &&
+  printf '%s\n' "$entry" | shasum -a 256 -c - &&
+  tar -xzf "$archive" &&
+  cd "${archive%.tar.gz}" &&
+  ./ssh-launchpad
+```
+
+校验失败请停止，从官方 Release 重新下载；如果已校验的二进制仍被 macOS 拦截，
+请停止，不要绕过系统提示。用 CLI 配置时，可复制 `profiles/macos-example.yaml`，
+用控制电脑的 `.pub` 公钥替换示例公钥。该示例使用局域网、远程登录端口 22 和
+`exposure.firewallPolicy: none`，不添加防火墙规则、不改变全局默认值；请另行限制网络访问范围。
+
 ## 公钥不要弄反
 
 - 正在设置的是“被连接电脑”。

@@ -193,7 +193,8 @@ func TestUnifiedAssistSessionOAuthCreateJoinWaitVerifyRevokeClose(t *testing.T) 
 	engine := launchpad.NewEngine(nil)
 	engine.Probe = stateProbe{&snapshot}
 	engine.Executor = launchpad.Executor{
-		Runner: runner, ManifestDir: filepath.Join(root, "protected", "manifests"),
+		MutationLock: func() (func(), error) { return func() {}, nil },
+		Runner:       runner, ManifestDir: filepath.Join(root, "protected", "manifests"),
 		AdministratorCheck: func(context.Context, launchpad.Platform) bool { return true },
 		TransportCheck:     func(context.Context, launchpad.Platform) launchpad.TransportState { return snapshot.Tailscale },
 	}

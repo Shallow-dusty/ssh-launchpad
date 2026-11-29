@@ -60,7 +60,11 @@ The planner produces inspectable commands, risk, elevation, reversibility, and
 self-cut metadata. A canonical SHA-256 digest binds confirmation to the reviewed
 profile and executable plan; Apply aborts if a fresh Plan differs. A system
 mutation lock is held across that final re-plan and all Apply/Rollback work, so
-desktop, CLI, and elevated helpers cannot interleave changes. The executor
+desktop, CLI, and elevated helpers cannot interleave changes. On Linux and
+WSL, only root can acquire the lock, at `/run/ssh-launchpad-mutation.lock`.
+An invalid lock path stops mutation with a setup error, not a busy report.
+The new lock does not coordinate with older releases using `/tmp`; stop any
+older mutation before switching versions. The executor
 refuses unconfirmed work and writes a journaled record of intended actions,
 including the in-flight action before its first possible side effect, plus
 completed and rollback actions. The journal carries a self-computed digest that
@@ -82,6 +86,11 @@ explicit self-cut override and delayed self-cut work require a reachable
 external verification endpoint. This preflight is TCP evidence, not proof that
 the endpoint is an independent recovery channel; the operator must provide one.
 
+On Linux and WSL, Check/Plan and Revoke use SSH environment markers and
+process ancestry, so ordinary `sudo` environment reset does not hide an SSH
+session. If ancestry is unreadable and sudo markers remain, the engine treats
+the session as SSH for safety.
+
 Old journals with detached `scheduled` actions cannot be automatically recovered
 safely: stop/verify the old task externally and review its backups manually.
 New write-ahead journals include the in-flight action in recovery. Irreversible
@@ -89,7 +98,7 @@ interrupted work stays an incomplete recovery, never a successful full restore.
 
 ## Report and exit contract
 
-Every stage returns JSON schema version 1. Failed reports may include the
+Every stage produces a schema-version-1 report. In a terminal `check` shows a localized inventory; use `--json` or `--output -` for the full report. Piped and non-interactive output stays JSON. Only Verify reports connection readiness. Failed reports may include the
 additive `reasonCode` diagnostic; existing fields and process exit codes stay
 stable. In particular, `confirmation_required`, `plan_changed` and
 `mutation_busy` share exit 5 but are distinct causes. GUI and CLI use this

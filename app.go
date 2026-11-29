@@ -33,8 +33,9 @@ type DesktopRequest struct {
 	// (direct vs elevated, apply vs no-op); the engine re-plans inside Apply
 	// and rejects the request if the digest no longer matches, so a stale
 	// or dishonest hint fails closed instead of changing the wrong thing.
-	PlanNoChanges      bool `json:"planNoChanges,omitempty"`
-	PlanNeedsElevation bool `json:"planNeedsElevation,omitempty"`
+	PlanNoChanges             bool `json:"planNoChanges,omitempty"`
+	PlanNeedsElevation        bool `json:"planNeedsElevation,omitempty"`
+	PlanReviewedWithElevation bool `json:"planReviewedWithElevation,omitempty"`
 }
 
 func NewApp() *App {

@@ -12,24 +12,27 @@ import (
 )
 
 func printSimpleCheck(report launchpad.Report) {
-	if report.Snapshot == nil {
-		fmt.Printf("%s %s\n", glyph("[X]", "✗"), tr("checkFailed"))
+	writeSimpleCheck(os.Stdout, report)
+}
+
+func writeSimpleCheck(w io.Writer, report launchpad.Report) {
+	if report.Snapshot == nil || !report.Success {
+		fmt.Fprintf(w, "%s %s\n", glyph("[X]", "✗"), tr("checkFailed"))
 		return
 	}
 	s := report.Snapshot
-	missing := 0
-	if !s.SSHServer.Installed {
-		missing++
+	fmt.Fprintln(w, tr("checkComplete"))
+	auth := tr("unverified")
+	if s.SSHAuthenticationChecked {
+		auth = yesNo(s.SSHPubkeyAuthentication)
 	}
-	if !s.SSHService.Running {
-		missing++
+	fmt.Fprintf(w, "  %s: %s\n  OpenSSH: %s\n  %s: %s\n  %s: %s\n  Tailscale: %s\n", tr("computer"), s.Hostname, yesNo(s.SSHServer.Installed), tr("serviceRunning"), yesNo(s.SSHService.Running), tr("pubkeyAuth"), auth, yesNo(s.Tailscale.Online))
+	for _, issue := range append(append([]string{}, s.ProbeErrors...), s.Warnings...) {
+		fmt.Fprintf(w, "! %s\n", issue)
 	}
-	if missing == 0 {
-		fmt.Printf("%s %s\n", glyph("[OK]", "✓"), tr("ready"))
-	} else {
-		fmt.Printf("! %s\n", tr("missingSteps", missing))
+	if s.SSHPolicyError != "" {
+		fmt.Fprintf(w, "! %s\n", s.SSHPolicyError)
 	}
-	fmt.Printf("  %s: %s\n  OpenSSH: %s\n  Tailscale: %s\n", tr("computer"), s.Hostname, yesNo(s.SSHServer.Installed), yesNo(s.Tailscale.Online))
 }
 
 func printPlainPlan(report launchpad.Report) {
@@ -47,7 +50,11 @@ func printVerifyNextSteps(report launchpad.Report, profile launchpad.Profile) {
 	if report.Success {
 		fmt.Printf("\n%s %s\n", glyph("[OK]", "✓"), tr("ready"))
 	} else {
-		fmt.Printf("\n! %s\n", tr("verifyNeedsOtherDevice"))
+		fmt.Printf("\n! %s\n", tr("verifyFailed"))
+		if report.Error != "" {
+			fmt.Println(report.Error)
+		}
+		return
 	}
 	host := "this-computer"
 	if report.Snapshot != nil && report.Snapshot.Hostname != "" {

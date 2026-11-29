@@ -31,7 +31,12 @@ test("live bridge reviews the access code, confirms selected components, and rev
         fields.calls.push(raw === "slp://assist.example.test/t/fixture#synthetic-seed" ? "review" : "bad input");
         return preview;
       },
-      RunAccessSession: async (request: WireDesktopJoinRequest) => { fields.requests.push(request); return report; },
+      RunAccessSession: async (request: WireDesktopJoinRequest) => {
+        fields.requests.push(request);
+        return request.planDigest ? report : { ...report, stage: "plan", plan: {
+          digest: "b".repeat(64), actions: [{ summary: "Fixture scoped rule", reason: "Fixture scope", risk: "medium" }]
+        } };
+      },
       RevokeAccessSession: async (...args: unknown[]) => {
         fields.revoked.push(args);
         return { ...report, stage: "revoke", connection: undefined };
@@ -52,15 +57,29 @@ test("live bridge reviews the access code, confirms selected components, and rev
   await page.locator("#access-firewall").selectOption("none");
   await page.locator("#access-ack").check();
   await page.locator("#access-apply").click();
+  await expect(page.getByText(/Fixture scoped rule/).first()).toBeVisible();
+  await expect(page.locator("#access-apply")).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).assistAudit.requests.length)).toBe(1);
+  await page.locator("#access-ack").check();
+  await page.locator("#access-firewall").selectOption("strict");
+  await expect(page.getByText(/Fixture scoped rule/)).toHaveCount(0);
+  await expect(page.locator("#access-apply")).toBeDisabled();
+  await page.locator("#access-ack").check();
+  await page.locator("#access-apply").click();
+  await expect(page.locator("#access-apply")).toBeDisabled();
+  await page.locator("#access-ack").check();
+  await page.locator("#access-apply").click();
   await expect(page.getByRole("heading", { name: "协助设置已完成" })).toBeVisible();
   await page.getByText("查看 OpenSSH 配置").click();
   await expect(page.locator("pre")).toContainText('User "示例用户"');
   const audit = await page.evaluate(() => (window as any).assistAudit);
   expect(audit.calls).toEqual(["review"]);
-  expect(audit.requests).toEqual([{
+  const initial = {
     token: "fixture-review-capability", selection: ["openssh", "tailscale", "ssh-hardening", "firewall"],
     firewallPolicy: "none", confirmed: true, waitSeconds: 180
-  }]);
+  };
+  const revised = { ...initial, firewallPolicy: "strict" };
+  expect(audit.requests).toEqual([initial, revised, { ...revised, planDigest: "b".repeat(64) }]);
   await page.locator("#access-logout").uncheck();
   await page.locator("#access-revoke").click();
   await expect(page.locator("#confirm-dialog")).toBeVisible();

@@ -15,7 +15,11 @@ import (
 )
 
 func (a *App) BeginElevatedApply(request DesktopRequest) (ElevatedJob, error) {
-	if request.Stage != launchpad.StageApply || !request.Confirmed {
+	reviewOnly := request.Stage == launchpad.StagePlan
+	if reviewOnly && (runtime.GOOS != "windows" || !request.PlanNeedsElevation || request.PlanReviewedWithElevation || request.PlanNoChanges) {
+		return ElevatedJob{}, errors.New("privileged review requires a pending Windows plan")
+	}
+	if !reviewOnly && (request.Stage != launchpad.StageApply || !request.Confirmed) {
 		return ElevatedJob{}, errors.New("safe install requires an explicitly confirmed Apply request")
 	}
 	request.Profile = normalizeDesktopProfile(request.Profile)
@@ -28,7 +32,7 @@ func (a *App) BeginElevatedApply(request DesktopRequest) (ElevatedJob, error) {
 	if decoded, err := hex.DecodeString(strings.TrimSpace(request.PlanDigest)); err != nil || len(decoded) != sha256.Size {
 		return ElevatedJob{}, errors.New("safe install requires the digest of the reviewed plan")
 	}
-	if request.PlanNoChanges {
+	if request.PlanNoChanges && !request.PlanReviewedWithElevation {
 		report, applyErr := a.engine.Apply(a.ctx, request.Profile, desktopApplyOptions(request))
 		state := JobFailed
 		if report.Success {
@@ -59,7 +63,7 @@ func (a *App) BeginElevatedApply(request DesktopRequest) (ElevatedJob, error) {
 	a.jobs[id] = record
 	a.mu.Unlock()
 
-	if runtime.GOOS == "windows" && request.PlanNeedsElevation && !launchpad.CurrentProcessElevated(a.ctx) {
+	if reviewOnly || (runtime.GOOS == "windows" && request.PlanNeedsElevation && !launchpad.CurrentProcessElevated(a.ctx)) {
 		for _, path := range []string{record.responsePath, record.eventsPath} {
 			if err := elevationprotocol.PrecreateFile(path); err != nil {
 				a.DismissElevatedJob(id)
@@ -74,6 +78,9 @@ func (a *App) BeginElevatedApply(request DesktopRequest) (ElevatedJob, error) {
 			record.eventsPath,
 			"",
 		)
+		if !request.PlanReviewedWithElevation {
+			elevatedRequest = elevationprotocol.NewPlanRequest(request.Profile, "", record.responsePath, record.eventsPath, "")
+		}
 		elevatedRequest.WindowsTarget, err = launchpad.CurrentWindowsTarget()
 		if err != nil {
 			a.DismissElevatedJob(id)
