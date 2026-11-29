@@ -1,62 +1,54 @@
 # Roadmap
 
-Code consolidation, security upgrade and local regression for the **v0.2.6
-candidate** are complete. Remaining work is listed below; cloud-host acceptance
-is deliberately deferred. Baseline:
-[STATUS.md](STATUS.md). Completed release work belongs in
-[CHANGELOG.md](CHANGELOG.md), not in this backlog.
+[Unified v1.0.0](https://github.com/Shallow-dusty/ssh-launchpad/releases/tag/v1.0.0)
+is published (2026-11-29). Completed integration work belongs in
+[CHANGELOG.md](CHANGELOG.md) and the dated evidence records under `docs/records/`;
+this file tracks only pending post-v1.0.0 work and open acceptance items.
+Current baseline: [STATUS.md](STATUS.md).
 
-These are pending items and proposals, not claims of completed acceptance or
-an instruction to run system-changing tests on the development workstation.
+## P0 — Real-host acceptance on v1.0.0
 
-Completed consolidation/security work and local results are recorded in
-[CHANGELOG](CHANGELOG.md) and
-[the October evidence record](docs/records/code-consolidation-2026-10-09.md),
-not retained as completed checkboxes in this pending-only backlog.
+Run against disposable targets with an independent recovery channel; never run
+mutating acceptance against the development workstation or personal hosts.
+Procedure reference: [the acceptance record](docs/records/acceptance-2026-09.md#next-acceptance-round).
 
-## Deferred — next real-host acceptance round
+- [ ] **Windows 10/11 end-to-end assist round:** exercise `install.ps1` and Studio
+  installer, one-use access code `join` (with `scoped-assist` firewall and
+  non-ASCII username `~/.ssh/config` handoff), real `host verify`, and `revoke`.
+- [ ] **Unelevated Windows Apply gate:** run from a standard-user session (or
+  filtered Administrator token); confirm exit 4 (`NeedsElevation`) with zero
+  configuration, firewall, or service changes, plus GUI/UAC confirm & cancel
+  and WebView2-less host behavior.
+- [ ] **macOS live assist round:** exercise `install.sh`, `join --wait-human`
+  across the Remote Login TCC & Tailscale VPN approval walls, `sshd_config.d`
+  hardening, `host verify`, and `revoke`.
+- [ ] **Linux live acceptance:** systemd + UFW and firewalld targets across
+  Apply, Verify, repeated Apply, Rollback, and Revoke (keeping UFW custom raw
+  rules explicitly out of automatic inventory).
+- [ ] **Live Tailscale OAuth round-trip:** verify ephemeral tagged auth-key
+  minting (`host create --ts-oauth`) and post-revoke node deletion
+  (`host close --delete-tailscale-device`) against a real Tailnet OAuth client.
 
-Refresh the current candidate's local checks and native CI first, then use
-disposable targets with an independent recovery path. The recorded procedure
-and first-round findings are in
-[the acceptance report](docs/records/acceptance-2026-09.md#next-acceptance-round).
+## P1 — Distribution & operational polish
 
-- [ ] **Unelevated Windows Apply gate:** run from a real standard-user session
-  (or a deliberately filtered Administrator token); expect exit 4 and no
-  configuration, firewall, or service changes.
-- [ ] **Windows 10/11 client flow:** exercise official OpenSSH + Tailscale
-  setup with winget present, actual GUI/UAC confirmation and cancellation,
-  and a host without WebView2.
-- [ ] **Installer recheck:** verify missing-marker refusal returns exit 68;
-  record silent-uninstall leftovers and upgrade/uninstall behavior.
-- [ ] **Unix live acceptance:** Linux systemd + UFW, then firewalld, and macOS;
-  cover Apply / Verify / repeated Apply / Rollback, with explicit UFW raw-rule
-  limitations rather than an assumed complete inventory.
-
-The full release procedure is maintained only in
-[the release checklist](docs/release-verification.md). Record test dates,
-commits, evidence, and any consciously deferred platform coverage before
-making a release decision.
-
-## P1 — maintenance and known gaps
-
-- [ ] **Winget-less mixed dependency strategy:** design per-component download
-  selection so OpenSSH capability and a pinned offline Tailscale installer do
-  not require manually switching one global strategy.
-- [ ] **Interruption acceptance (optional stress round):** kill/power-loss
-  during Apply on disposable hosts; validate write-ahead journals and recovery
-  against real interruptions, beyond existing unit fixtures.
+- [ ] **Automated tap / bucket publication:** push generated `ssh-launchpad.rb`
+  and `ssh-launchpad.json` from `release.yml` into dedicated Homebrew tap and
+  Scoop bucket repositories so `brew install` / `scoop install` work by short
+  name without downloading manifests manually.
+- [ ] **Interruption stress acceptance:** kill / power-loss during Apply and
+  Revoke on disposable hosts; validate write-ahead journals, `SessionManifest`,
+  and recovery beyond unit fixtures.
+- [ ] **Installer missing-marker live recheck:** confirm silent uninstall with
+  deleted `.ssh-launchpad-install` exits 68 on Windows (the `+4` jump fix is
+  covered in `v1.0.0` normal uninstall smoke and metadata tests).
 
 ## Candidate future features — not committed to a version
 
-- Controller-side connection assistant: real TCP/SSH handshake,
-  authentication, identity, and host-fingerprint pairing.
-- Automatic multi-component offline-pack selection.
-- Signed Windows artifacts when certificate infrastructure is available.
-- Signed/notarized macOS desktop distribution and native Linux/macOS
-  desktop installers.
-- Managed update channels with explicit rollback.
+- Signed Windows artifacts and signed/notarized macOS desktop distribution when
+  certificate infrastructure is available.
+- Native Linux and macOS Studio desktop packages.
+- Managed self-update channels with explicit checksum and rollback verification.
+- Optional web-based controller view on the private Hub for monitoring active
+  sessions and triggering read-only status checks without CLI.
 
-Do not rename directories solely for symmetry or turn the code cleanup into
-an engine rewrite. Real-host acceptance is deliberately deferred for this round;
-its open boundaries remain recorded above, not marked as passed.
+Full release procedures live only in [the release checklist](docs/release-verification.md).

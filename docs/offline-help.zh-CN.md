@@ -13,15 +13,15 @@ Windows 桌面用户优先下载安装器，双击安装后按中文向导操作
 
 ## 没有网络
 
-工具本身可离线运行。下载工具时，可通过 bootstrap 命令选显式代理/HTTPS 镜像，或使用带 `checksums.txt` 的离线发布资产；这不代表 profile 的同名设置会传给依赖包管理器。
+工具本身可离线运行。下载工具时，可通过 bootstrap / `install.sh` / `install.ps1` 指定本地发布目录或显式 HTTPS 镜像/代理，并核对 `SHA256SUMS`（同 `checksums.txt`）；这不代表 profile 的同名设置会传给依赖包管理器。
 
-缺少依赖时，目前只有 Windows Tailscale 支持固定 SHA-256 的 `offlineBundle`。OpenSSH 应先用平台可信安装机制离线装好，再重新检查；不支持的组合会被 Plan 阻止。不要关闭 TLS 或系统安全软件绕过校验。
+缺少依赖时，统一版支持通过 `ssh-launchpad components cache` 预取受校验的 Windows OpenSSH/Tailscale MSI 或 macOS Tailscale PKG，再通过 `--offline-dir` 离线使用；旧版 profile 仍支持 Windows Tailscale 的固定 SHA-256 `offlineBundle`。不支持的组合会被 Plan 阻止。不要关闭 TLS 或系统安全软件绕过校验。
 
-## 管理员授权、取消和恢复
+## 管理员授权、取消、撤销和恢复
 
-Windows GUI 可由普通用户启动，仅实际变更/恢复时请求 UAC；Unix CLI 的管理员要求按命令提示处理。取消授权后不会继续执行。
+Windows GUI 可由普通用户启动，仅实际变更/恢复时请求 UAC；Unix CLI 的管理员要求按命令提示处理。非交互模式下若需人工点选 UAC、sudo 或 macOS 远程登录/VPN 弹窗，会返回退出码 10（`needs_human_action`）和明确指引。取消授权后不会继续执行。
 
-部分失败会停止后续步骤；自动恢复启用时尝试恢复可逆改动。失败页和高级选项可导出诊断报告或选择“恢复可逆改动”。软件安装/登录可能无法撤销；先查看恢复结果，不要盲目重跑。界面仍显示执行中时不要关闭窗口或重复启动。
+协助结束后可在桌面点「结束协助并撤销」，或执行 `ssh-launchpad revoke --session <SESSION_ID> --yes` 精准移除本次写入的标记公钥与托管规则。部分失败会停止后续步骤；自动恢复启用时尝试恢复可逆改动。失败页和高级选项可导出诊断报告或选择“恢复可逆改动”。软件安装/登录可能无法撤销；先查看恢复结果，不要盲目重跑。界面仍显示执行中时不要关闭窗口或重复启动。
 
 ## 远程运行安全
 

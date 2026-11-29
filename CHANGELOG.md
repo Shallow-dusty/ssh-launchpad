@@ -2,17 +2,32 @@
 
 All notable changes are documented here.
 
-## [1.0.0] — Unified candidate
+## [1.0.0] - 2026-11-29
 
-- Added dual-listener Hub, one-use E2E access codes and private progress,
-  artifact readback, manual/OAuth enrollment and session revoke.
-- Added Windows SCM/listener verification, initiating-user authorization,
-  firewall confidence, macOS SSH drop-in rollback and host-key handoff.
-- Added pinned component packages, verified offline cache and structured
-  OS approval statuses.
-- Added Studio access-code review with component selection and scoped revoke.
-- Added checksummed release launchers, Homebrew/Scoop manifests, and
-  static and containerized Linux Hub packages.
+Unified release merging `Shallow-dusty/remote-onboarder` into `ssh-launchpad`.
+Release evidence is recorded in `docs/records/unified-v1-release-2026-11-29.md`.
+
+- Added dual-listener Hub (`cmd/ssh-launchpad-hub`, `internal/hub`), one-use
+  E2E access codes (`internal/ticket`), private progress/artifact telemetry
+  (`internal/telemetry`), manual and Tailscale OAuth2 enrollment
+  (`internal/tailscaleapi`), and exact-session revoke (`revoke` +
+  `SessionManifest`).
+- Added Windows SCM/listener PID verification, initiating-user UAC
+  authorization (`target-user-only` default), three firewall policies
+  (`strict`, `scoped-assist`, `none`), macOS `sshd_config.d` drop-in with
+  rollback, and SHA-256 host-key + non-ASCII `~/.ssh/config` connection handoff.
+- Added pinned optional component catalog (`internal/components`), verified
+  offline cache (`components list|cache`), and structured OS approval walls
+  (`exit 10` / `needs_human_action`).
+- Added Studio access-code review with component selection and scoped revoke,
+  plus Agent CLI (`host create|wait|verify|close`, `join`, `revoke`) and stdio
+  MCP server (`ssh-launchpad mcp`) with `skills/remote-assist/SKILL.md`.
+- Added checksum-verifying release launchers (`install.sh`, `install.ps1`),
+  Homebrew/Scoop manifests, static Linux amd64/arm64 Hub binaries, and
+  multi-arch GHCR container publishing (`ghcr.io/shallow-dusty/ssh-launchpad-hub`).
+- Fixed NSIS uninstaller marker-check jump (`+4` to skip `SetErrorLevel 68` and
+  `Abort` when `.ssh-launchpad-install` exists), empty-chunked proxy POST
+  handling on `/t/{id}/redeem`, and Windows upgrade smoke cleanup timing.
 
 ## [0.2.6] - 2026-09-05
 

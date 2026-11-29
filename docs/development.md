@@ -36,7 +36,7 @@ wrapper so the custom NSIS identity/upgrade checks and GUI version resources
 are applied:
 
 ```text
-pwsh -NoProfile -File scripts/build-windows-installer.ps1 -Version 0.2.6
+pwsh -NoProfile -File scripts/build-windows-installer.ps1 -Version 1.0.0
 ```
 
 On Windows, `node scripts/check.mjs scripts` invokes
@@ -65,22 +65,25 @@ publishing deliberately fails when the file is absent.
 
 | Path | Responsibility |
 | --- | --- |
-| Root `main.go`, `app*.go`, `elevation.go`, `rollback.go` and adjacent tests | Wails desktop entry and Go bridge; kept at the root for the existing build contract |
-| `cmd/ssh-launchpad/` | CLI wizard, machine JSON entry, terminal and process handling |
-| `cmd/ssh-launchpad-hub/`, `deploy/hub/` | Dual-listener Hub binary and deployment examples |
-| `internal/hub/`, `internal/ticket/`, `internal/relay/` | Private events/artifacts and the isolated encrypted ticket protocol |
-| `internal/telemetry/` | Local telemetry spool, HTTPS replay, verified uploads and feedback export |
-| `internal/launchpad/` | Shared planner/executor, probes, platform actions, recovery and engine tests |
+| Root `main.go`, `app*.go`, `elevation.go`, `rollback.go` and adjacent tests | Wails desktop entry and Go bridge (`app_access.go` owns access-code/component/revoke flows); kept at the root for the existing build contract |
+| `cmd/ssh-launchpad/` | CLI wizard, machine JSON entry, `host`/`join`/`revoke`/`components`/`mcp` subcommands, terminal and process handling |
+| `cmd/ssh-launchpad-hub/`, `deploy/hub/` | Dual-listener Hub binary, Dockerfile, systemd unit, and Caddy `/t/*` proxy examples |
+| `internal/hub/`, `internal/ticket/`, `internal/relay/` | Private events/artifacts and the isolated E2E encrypted ticket protocol |
+| `internal/assist/`, `internal/tailscaleapi/`, `internal/mcp/` | Controller/target assist workflows, manual/OAuth Tailscale key & device management, and stdio MCP server |
+| `internal/components/`, `internal/verifieddownload/` | Pinned component catalog (`catalog.json`), HTTPS+SHA-256 downloader, and offline cache |
+| `internal/telemetry/` | Local telemetry spool, HTTPS replay, verified artifact uploads, and feedback ZIP export |
+| `internal/launchpad/` | Shared planner/executor, probes, platform actions, `needs_human_action`, recovery journals, and session revoke manifests |
 | `internal/elevation/` | Shared GUI/CLI elevation request protocol and file permissions |
-| `frontend/src/`, `frontend/tests/` | TypeScript/CSS wizard and browser/bridge scenarios |
-| `scripts/`, `scripts/internal/` | Bootstrap, build, packaging and offline-pack tooling |
-| `packaging/` | Source-controlled launcher and installer templates |
+| `frontend/src/`, `frontend/tests/` | TypeScript/CSS Studio wizard (`access.ts` owns access-code UI) and Playwright browser scenarios |
+| `scripts/`, `scripts/internal/` | Checksummed release launchers (`install.sh`, `install.ps1`), build, manifest rendering, packaging, and offline-pack tooling |
+| `packaging/` | Source-controlled launcher, NSIS installer, Homebrew, and Scoop templates |
+| `skills/` | Reusable Agent skill packs (`skills/remote-assist/SKILL.md`) |
 | `profiles/` | Sanitized example profiles only, never real device profiles |
-| `tests/` | PowerShell/Pester and release-package smoke tests |
+| `tests/` | PowerShell/Pester, install-script, manifest, and release-package smoke tests |
 | `.github/` | CI/release workflows and tag-matched release notes |
 | `docs/` | Current topic guides and navigation |
-| `docs/records/` | Dated candidate audit, UI and acceptance evidence summaries |
-| `docs/90.Archive/` | Superseded documents/screenshots, with an ARCHIVE_NOTE per entry |
+| `docs/records/` | Dated audit, UI, acceptance, consolidation, and release evidence summaries |
+| `docs/90.Archive/` | Superseded documents/screenshots/handbooks, with an ARCHIVE_NOTE per entry |
 
 ### Source responsibilities
 
@@ -93,6 +96,7 @@ state, without a framework migration:
 | `state.ts`, `profile.ts` | State construction, shared defaults and profile normalization |
 | `backend.ts` | The sole Wails App access point; binds desktop or preview at startup, owns file-dialog/download and mock differences |
 | `wizard.ts` | Check/review/install/verify transitions, key-input debounce, job polling and recovery |
+| `access.ts` | One-use access-code review, optional component selection, and scoped session revoke UI |
 | `transfers.ts` | Public-key/profile/card workflows and browser file parsing |
 | `advanced.ts` | Live advanced settings, report export and update feedback |
 | `feedback.ts` | Dialogs, toast/announcements, error presentation and clipboard handoff |
@@ -136,7 +140,7 @@ paths. `build/appicon.png` is tracked source, not disposable output.
 | Path | Contents |
 | --- | --- |
 | `build/bin/`, `build/windows/`, `build/tools/`, `build/test-tmp/` | Build outputs, generated installer files, tools and test scratch data |
-| `build/audit/` | Local raw logs, repro fixtures, reports and disposable-host evidence; ignored by repository rules |
+| `build/audit/`, `build/cloud/` | Local raw logs, repro fixtures, deployment proofs and disposable-host evidence; ignored by repository rules |
 | `build/contracts/` | Go-derived TypeScript wire shapes, bridge signatures and defaults; generated before frontend checks |
 | `dist/` | Local assembled release packages |
 | `frontend/dist/` | Built UI embedded by Wails; only `.gitkeep` is tracked |

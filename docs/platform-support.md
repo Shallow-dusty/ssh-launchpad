@@ -19,9 +19,11 @@ for prompts or emits animation/color; `NO_COLOR` is honored because the CLI
 does not require ANSI color.
 
 The table's evidence column records the original v0.2.0 baseline, not a new
-execution of every CI/native test. Current candidate evidence is in
-[the September audit](records/audit-2026-09.md) and
-[the subsequent real-machine acceptance](records/acceptance-2026-09.md).
+execution of every CI/native test. Current published baseline and evidence are
+tracked in [STATUS](../STATUS.md), the
+[Unified v1.0.0 release record](records/unified-v1-release-2026-11-29.md), the
+[September audit](records/audit-2026-09.md), and the
+[real-machine acceptance record](records/acceptance-2026-09.md).
 
 ## Current native boundary
 
