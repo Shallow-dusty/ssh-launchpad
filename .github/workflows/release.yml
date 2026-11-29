@@ -143,13 +143,14 @@ jobs:
           cp docs/offline-help.zh-CN.md docs/offline-help.en.md docs/offline-pack.md "${name}/"
           cp profiles/*.yaml "${name}/profiles/"
           zip -qr "${name}.zip" "${name}"
+          mkdir -p bootstrap-assets
+          mv "${name}.zip" bootstrap-assets/
+          cp scripts/install.sh scripts/install.ps1 bootstrap-assets/
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: bootstrap
-          path: |
-            ssh-launchpad_*_bootstrap.zip
-            scripts/install.sh
-            scripts/install.ps1
+          path: bootstrap-assets/*
+          if-no-files-found: error
 
   desktop-windows:
     needs: quality
