@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,6 +138,32 @@ func TestPublicIsolationAndAtomicSingleConsumption(t *testing.T) {
 	entries, err := os.ReadDir(s.data.Name())
 	if err != nil || len(entries) != 0 {
 		t.Fatal("Hub wrote in-memory ticket data to disk")
+	}
+}
+
+func TestRedeemAcceptsEmptyChunkedPOSTButNeverConsumesOnBody(t *testing.T) {
+	s := testHub(t, Config{})
+	code, _ := newTicket(t, s, "edge-framing-fixture")
+	endpoint := "/t/" + code.ID + "/redeem"
+	if reply := serve(s.PublicHandler(), http.MethodPost, endpoint, "not empty"); reply.Code != http.StatusBadRequest {
+		t.Fatalf("fixed-length body returned HTTP %d", reply.Code)
+	}
+	for _, check := range []struct {
+		body string
+		want int
+	}{
+		{"not empty", http.StatusBadRequest},
+		{"", http.StatusOK},
+		{"", http.StatusGone},
+	} {
+		request := httptest.NewRequest(http.MethodPost, endpoint, io.NopCloser(strings.NewReader(check.body)))
+		request.ContentLength = -1
+		request.TransferEncoding = []string{"chunked"}
+		reply := httptest.NewRecorder()
+		s.PublicHandler().ServeHTTP(reply, request)
+		if reply.Code != check.want {
+			t.Fatalf("chunked request returned HTTP %d, want %d", reply.Code, check.want)
+		}
 	}
 }
 

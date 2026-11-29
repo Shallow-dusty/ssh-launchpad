@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -76,9 +78,18 @@ func (s *Server) createTicket(w http.ResponseWriter, r *http.Request) {
 func (s *Server) redeemTicket(w http.ResponseWriter, r *http.Request, id string) {
 	// Public redeem uses POST with no body. Link previews and prefetchers
 	// cannot redeem on GET. Ciphertext is cleared before the lock is released.
-	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+	if r.ContentLength > 0 {
 		http.Error(w, "redeem expects no body", http.StatusBadRequest)
 		return
+	}
+	// Reverse proxies may send an empty POST with chunked framing rather
+	// than Content-Length: 0. Check at most one byte before consuming.
+	if r.Body != nil && r.Body != http.NoBody {
+		var first [1]byte
+		if _, err := io.ReadFull(r.Body, first[:]); !errors.Is(err, io.EOF) {
+			http.Error(w, "redeem expects no body", http.StatusBadRequest)
+			return
+		}
 	}
 	payload, status := s.takeTicket(id, "redeemed")
 	if status != http.StatusOK {
