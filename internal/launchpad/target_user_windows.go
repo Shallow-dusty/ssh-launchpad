@@ -88,7 +88,7 @@ func resolveWindowsTarget(ctx context.Context) (*resolvedWindowsTarget, error) {
 	}
 	home = filepath.Clean(home)
 	if err != nil || !windowsLocalAbsolute.MatchString(strings.ReplaceAll(home, `\`, "/")) || home == filepath.VolumeName(home)+`\` {
-		return nil, fmt.Errorf("Windows target account has no registered local profile directory")
+		return nil, fmt.Errorf("target account has no registered local Windows profile directory")
 	}
 	return &resolvedWindowsTarget{Name: windowsMatchUser(name), Home: home, WindowsTarget: target}, nil
 }
