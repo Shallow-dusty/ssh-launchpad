@@ -37,6 +37,7 @@ if ($releaseLayout) {
             if (-not ($assets | Where-Object Name -Like $pattern)) { throw "Unified release is missing $pattern" }
         }
         $canonical = Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS') -Raw
+        if ($canonical.Contains("`r")) { throw 'SHA256SUMS must use Unix LF line endings' }
         if ($canonical -cne (Get-Content -LiteralPath (Join-Path $root 'checksums.txt') -Raw)) { throw 'Checksum aliases disagree' }
     }
 
@@ -68,6 +69,7 @@ if ($releaseLayout) {
         finally {
             $reader.Dispose()
         }
+        if ($bundleManifest.Contains("`r")) { throw 'Portable checksum manifests must use Unix LF line endings' }
         if ($bundleManifest -notmatch '(?m)^[a-f0-9]{64}\s+离线帮助-中文\.md\r?$') {
             throw 'Package smoke check failed: Windows portable checksum manifest is not valid UTF-8 or omits the Chinese help filename'
         }

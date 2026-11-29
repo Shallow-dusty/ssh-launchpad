@@ -48,6 +48,36 @@ func TestLinuxTailscaleInstallFailureHasNextSteps(t *testing.T) {
 	}
 }
 
+func TestLinuxTailscaledStartedBeforeAuthOnlyWhenSelected(t *testing.T) {
+	p := DefaultProfile()
+	p.Transport.Install, p.Transport.AuthKey = true, "test-only"
+	p.Download.Strategy = "package-manager"
+	for _, installed := range []bool{false, true} {
+		s := healthySnapshot(PlatformLinux)
+		s.tailscalePackageAvailable, s.systemdBooted, s.PackageManager = true, true, "dnf"
+		s.Tailscale = TransportState{Installed: installed}
+		s.tailscaledInactive = installed
+		plan := (Planner{}).Build(p, s)
+		var operations []string
+		for _, a := range plan.Actions {
+			operations = append(operations, a.Operation)
+		}
+		if installed {
+			if len(operations) != 0 || len(plan.Blockers) == 0 {
+				t.Fatal("must inspect existing membership after manual startup", plan)
+			}
+		} else if start := slices.Index(operations, "enable_tailscaled"); start != 1 || operations[0] != "install_tailscale" || slices.Index(operations, "authenticate_tailscale") != start+1 {
+			t.Fatal(operations)
+		}
+		s.Tailscale.Online = true
+		for _, a := range (Planner{}).Build(p, s).Actions {
+			if a.Operation == "enable_tailscaled" {
+				t.Fatal("changed online transport")
+			}
+		}
+	}
+}
+
 func TestAPTTailscalePrerequisite(t *testing.T) {
 	p := DefaultProfile()
 	p.Transport.Install = true
@@ -64,7 +94,7 @@ func TestAPTTailscalePrerequisite(t *testing.T) {
 		{name: "rpm candidate", manager: "dnf", out: "Available Packages\ntailscale.x86_64   1.90.0-1    tailscale-stable\n", canInstall: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			s := Snapshot{Platform: PlatformLinux, PackageManager: tt.manager}
+			s := Snapshot{Platform: PlatformLinux, systemdBooted: true, PackageManager: tt.manager}
 			if tt.manager == "apt-get" {
 				s.tailscalePackageAvailable = probeAPTTailscalePackage(context.Background(), func(_ context.Context, _ time.Duration, cmd string, args ...string) ([]byte, error) {
 					if cmd != "apt-cache" || !slices.Equal(args, []string{"-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=", "--no-all-versions", "show", "tailscale"}) {
@@ -82,7 +112,7 @@ func TestAPTTailscalePrerequisite(t *testing.T) {
 			}
 			plan := (Planner{}).Build(p, s)
 			if tt.canInstall {
-				if len(plan.Blockers) != 0 || len(plan.Actions) != 1 || !slices.Equal(plan.Actions[0].Command, []string{tt.manager, "install", "-y", "tailscale"}) {
+				if len(plan.Blockers) != 0 || len(plan.Actions) != 2 || !slices.Equal(plan.Actions[1].Command, []string{"systemctl", "enable", "--now", "tailscaled.service"}) || !slices.Equal(plan.Actions[0].Command, []string{tt.manager, "install", "-y", "tailscale"}) {
 					t.Fatalf("unexpected install plan: %+v", plan)
 				}
 			} else if len(plan.Actions) != 0 || len(plan.Blockers) != 1 || !strings.Contains(plan.Blockers[0], "https://tailscale.com/kb/1031/install-linux") {

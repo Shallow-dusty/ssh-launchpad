@@ -21,7 +21,10 @@ fail in Plan rather than choosing an unverified download.
 
 On Linux and WSL, `package-manager` can install Tailscale through APT,
 DNF or YUM when the existing local package metadata lists a candidate. Check
-and Plan do not refresh metadata or add repositories. If the package is not
+and Plan do not refresh metadata or add repositories. On a systemd host,
+selecting installation plans package install, `systemctl enable --now tailscaled.service`,
+then sign-in (if authorized), in that order. The installed package and
+service startup persist across rollback. If an existing daemon is stopped, start it and recheck its Tailnet before authorizing sign-in. Non-systemd hosts need manual setup. If the package is not
 available, configure a trusted signed repository and refresh its metadata
 before planning again, or install a verified offline package and start
 `tailscaled` before joining. Follow the manual

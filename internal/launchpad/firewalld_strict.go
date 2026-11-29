@@ -171,7 +171,7 @@ func auditFirewalldPolicies(query firewalldQuery) error {
 	return nil
 }
 
-var firewalldHostIPv6Rule = regexp.MustCompile(`^rule family="ipv6" icmp-type name="(neighbour-advertisement|neighbour-solicitation|router-advertisement|redirect)" accept$`)
+var firewalldHostIPv6Rule = regexp.MustCompile(`^rule family="ipv6" icmp-type name="(neighbour-advertisement|neighbour-solicitation|router-advertisement|redirect|mld-listener-done|mld-listener-query|mld-listener-report|mld2-listener-report)" accept$`)
 
 func firewalldFieldsSupported(fields map[string]string, empty, negatives string) bool {
 	for _, key := range strings.Split(empty, "|") {

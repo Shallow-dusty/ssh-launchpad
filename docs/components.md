@@ -63,6 +63,12 @@ Run automated Plan and Apply in the same authorized administrator session and
 pass the digest of that plan. Non-interactive Apply does not open an approval
 prompt or switch to a more privileged plan behind the caller's back.
 
+At a terminal, `apply --yes` without a digest first displays a read-only
+plan (an administrator plan if the changes require it). Enter `?` to inspect
+the full JSON, then enter the displayed digest to authorize Apply. With JSON
+output, redirected input/output or `--non-interactive`, supply the digest
+explicitly; there is no interactive fallback.
+
 For macOS, use `--wait-human 5m` to wait for the Remote Login listener or the
 Tailscale backend. If manual Remote Login must resume later, the existing
 hardened policy and journal are retained while waiting. To back out, use

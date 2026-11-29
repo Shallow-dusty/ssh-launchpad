@@ -153,7 +153,9 @@ type Snapshot struct {
 	SSHPolicyNotInitialized         bool         `json:"sshPolicyNotInitialized,omitempty"`
 	SSHAdminScopeDrift              bool         `json:"sshAdminScopeDrift,omitempty"`
 	HostKeys                        []HostKey    `json:"hostKeys,omitempty"`
-	tailscalePackageAvailable       bool         // Local native package candidate evidence; never supplied by a profile.
+	systemdBooted                   bool
+	tailscaledInactive              bool
+	tailscalePackageAvailable       bool // Local native package candidate evidence; never supplied by a profile.
 	windowsTarget                   *resolvedWindowsTarget
 	selinuxPortError                string
 	selinuxValidatedPort            int

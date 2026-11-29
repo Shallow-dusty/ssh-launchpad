@@ -20,8 +20,8 @@ export function commandsFor(group, platform = process.platform) {
     case "go": return [
       ["go", "test", "-p", "1", "./..."],
       ["go", "vet", "./..."],
-      ["go", "build", "-trimpath", "-o", `build/bin/cli/ssh-launchpad${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad"],
-      ["go", "build", "-trimpath", "-o", `build/bin/ssh-launchpad-hub${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad-hub"]
+      ["go", "build", "-trimpath", "-o", `build/cli/ssh-launchpad${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad"],
+      ["go", "build", "-trimpath", "-o", `build/cli/ssh-launchpad-hub${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad-hub"]
     ];
     case "hub-container": return [[process.execPath, "scripts/check-hub-container.mjs"]];
     case "race": return [["go", "test", "-p", "1", "-race", "./..."]];
@@ -66,7 +66,13 @@ export function executeCommands(commands, root, spawn = spawnSync, platform = pr
     // selections are validated before execution and no user arguments are forwarded.
     // Corepack resolves the packageManager pin from the current directory.
     const cwd = command === "pnpm" ? path.join(root, "frontend") : root;
-    const result = spawn(command, args, { cwd, stdio: "inherit", shell: platform === "win32" && command === "pnpm" });
+    let env;
+    if (command === "go" && (group === "security" || group === "vuln")) {
+      const version = /^go (\d+\.\d+\.\d+)\s*$/m.exec(fs.readFileSync(path.join(root, "go.mod"), "utf8"))?.[1];
+      if (!version) throw new Error("Security scanners require the patch-level toolchain from go.mod");
+      env = { ...process.env, GOTOOLCHAIN: `go${version}` };
+    }
+    const result = spawn(command, args, { cwd, env, stdio: "inherit", shell: platform === "win32" && command === "pnpm" });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`${command} failed (${result.status ?? result.signal ?? "unknown"})`);
   }
@@ -78,7 +84,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const selection = process.argv[2] ?? "quick";
     const commands = selectedCommands(selection);
     const root = fileURLToPath(new URL("../", import.meta.url));
-    fs.mkdirSync(path.join(root, "build", "bin", "cli"), { recursive: true });
+    fs.mkdirSync(path.join(root, "build", "cli"), { recursive: true });
     executeCommands(commands, root);
     console.log(`PASS: ${selection} local checks. No live system acceptance or release publishing was performed.`);
   } catch (error) {

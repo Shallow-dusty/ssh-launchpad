@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Shallow-dusty/ssh-launchpad/internal/launchpad"
 )
@@ -28,22 +29,52 @@ func writeSimpleCheck(w io.Writer, report launchpad.Report) {
 	}
 	fmt.Fprintf(w, "  %s: %s\n  OpenSSH: %s\n  %s: %s\n  %s: %s\n  Tailscale: %s\n", tr("computer"), s.Hostname, yesNo(s.SSHServer.Installed), tr("serviceRunning"), yesNo(s.SSHService.Running), tr("pubkeyAuth"), auth, yesNo(s.Tailscale.Online))
 	for _, issue := range append(append([]string{}, s.ProbeErrors...), s.Warnings...) {
-		fmt.Fprintf(w, "! %s\n", issue)
+		fmt.Fprintf(w, "! %s\n", humanDiagnostic(issue))
 	}
 	if s.SSHPolicyError != "" {
-		fmt.Fprintf(w, "! %s\n", s.SSHPolicyError)
+		fmt.Fprintf(w, "! %s\n", humanDiagnostic(s.SSHPolicyError))
 	}
 }
 
-func printPlainPlan(report launchpad.Report) {
-	if report.Plan == nil {
+// Localize known diagnostics only at the presentation boundary. Reports,
+// planner blockers and confirmation digests retain their exact evidence.
+func humanDiagnostic(issue string) string {
+	if path, ok := strings.CutPrefix(issue, "external AuthorizedKeysCommand in "); ok {
+		if path, ok = strings.CutSuffix(path, " can grant access outside the managed key file; review with the host administrator before using this profile"); ok {
+			return tr("externalKeys", path)
+		}
+	}
+	if issue == "firewall: all three Windows Firewall profiles must be enabled with a blocking default inbound policy" {
+		return tr("windowsFirewallProfiles")
+	}
+	return issue
+}
+
+func writePlainPlan(w io.Writer, plan *launchpad.Plan) {
+	if plan == nil {
 		return
 	}
-	fmt.Printf("\n%s\n", tr("willChange"))
-	for _, action := range report.Plan.Actions {
-		fmt.Printf("  %s %s\n", glyph("*", "•"), humanAction(action))
+	if len(plan.Blockers) != 0 {
+		title := "blockedPlan"
+		if plan.RequiresPrivilegedReview {
+			title = "reviewNeeded"
+		}
+		fmt.Fprintln(w, tr(title))
+		for _, issue := range plan.Blockers {
+			fmt.Fprintf(w, "! %s\n", humanDiagnostic(issue))
+		}
+	} else {
+		fmt.Fprintln(w, tr("willChange"))
+		for _, a := range plan.Actions {
+			fmt.Fprintf(w, "  %s %s [%s] — %s\n", glyph("*", "•"), humanAction(a), a.Risk, a.Summary)
+		}
 	}
-	fmt.Printf("  %s %s\n", glyph("*", "•"), tr("whoCanConnect"))
+	for _, issue := range plan.Warnings {
+		fmt.Fprintf(w, "! %s\n", humanDiagnostic(issue))
+	}
+	if plan.SelfCutDetected {
+		fmt.Fprintln(w, tr("selfCutBlocked"))
+	}
 }
 
 func printVerifyNextSteps(report launchpad.Report, profile launchpad.Profile) {
@@ -137,6 +168,10 @@ func humanAction(action launchpad.Action) string {
 		return tr("enableSSH")
 	case "configure_firewall":
 		return tr("configureFirewall", action.Params["port"])
+	case "enable_tailscaled":
+		return tr("startTailscaled")
+	case "authenticate_tailscale":
+		return tr("signInTailscale")
 	case "install_tailscale":
 		return tr("installTailscale")
 	default:

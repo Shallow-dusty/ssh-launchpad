@@ -8,6 +8,7 @@ interface BridgeFaults {
   reportFailure?: "plan" | "verify";
   nullActions?: boolean;
   privileged?: boolean;
+  blocker?: string;
 }
 
 async function installBridge(page: Page, mode: "failed" | "completed" | "running", faults: BridgeFaults = {}) {
@@ -55,7 +56,7 @@ async function installBridge(page: Page, mode: "failed" | "completed" | "running
           id: request.stage + "-test", stage: request.stage, success: !pending, exitCode: pending ? 3 : 0,
           reasonCode: pending ? "verification_failed" : undefined, error: pending ? "injected remaining verification evidence" : "",
           snapshot: { ...snapshot, sshService: { ...snapshot.sshService, running: request.stage === "verify" } },
-          plan: { timestamp: new Date().toISOString(), profileName: "test", platform: "windows", readOnly: true, digest: "a".repeat(64), noChanges: request.stage === "verify" && !pending, highestRisk: "medium", selfCutDetected: false, requiresPrivilegedReview: faults.privileged, blockers: faults.privileged ? ["Needs review"] : pending ? ["injected remaining verification evidence"] : [], actions: request.stage === "verify" ? faults.nullActions ? null : [] : [
+          plan: { timestamp: new Date().toISOString(), profileName: "test", platform: "windows", readOnly: true, digest: "a".repeat(64), noChanges: request.stage === "verify" && !pending, highestRisk: "medium", selfCutDetected: false, requiresPrivilegedReview: faults.privileged, blockers: faults.blocker ? [faults.blocker] : faults.privileged ? ["Needs review"] : pending ? ["injected remaining verification evidence"] : [], actions: request.stage === "verify" ? faults.nullActions ? null : [] : [
             { id: "enable-sshd", operation: "enable_sshd", layer: "ssh-service", risk: "medium", mutating: true, requiresElevation: true, reversible: true, summary: "Start SSH", reason: "", selfCutRisk: false }
           ] }
         };
@@ -92,6 +93,14 @@ async function bridge(page: Page, mode: "failed" | "completed" | "running", faul
   await page.locator("#confirm-ack").check();
   await page.locator("#confirm-install").click();
 }
+
+test("an external key provider explains the hard stop in Chinese without offering Apply", async ({ page }) => {
+  await installBridge(page, "completed", { blocker: "external AuthorizedKeysCommand in /fixture/keys.conf can grant access outside the managed key file; review with the host administrator before using this profile" });
+  await page.locator("#hero-start").click();
+  await page.locator("#check-continue").click();
+  await expect(page.getByText(/fixture\/keys\.conf 配置了外部 AuthorizedKeysCommand/).first()).toBeVisible();
+  await expect(page.locator("#open-install, #review-with-permission")).toHaveCount(0);
+});
 
 test("privileged review stops before Apply and confirms the new digest", async ({ page }) => {
   await installBridge(page, "completed", { privileged: true });

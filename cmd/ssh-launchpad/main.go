@@ -186,11 +186,29 @@ func runStage(stage launchpad.Stage, args []string, options globalOptions) int {
 		NonInteractive:     options.nonInteractive,
 		WaitHuman:          *waitHuman,
 	}
-	report, err := executeStage(stage, profile, applyOptions, *outputPath != "-" && !options.jsonOnly)
-	if stage == launchpad.StageApply && *confirmed {
-		ctx := context.Background()
-		if report.ExitCode == launchpad.ExitNeedsElevation && !options.nonInteractive && !options.jsonOnly && isInteractiveTerminal() {
-			report, err = executeElevatedReport(ctx, profile, applyOptions, os.Stdin, os.Stderr, runtime.GOOS == "windows")
+	interactiveApply := stage == launchpad.StageApply && *confirmed && !options.nonInteractive && !options.jsonOnly && isInteractiveTerminal()
+	var report launchpad.Report
+	if interactiveApply && *planDigest == "" {
+		report, err = executeStage(launchpad.StagePlan, profile, launchpad.ApplyOptions{}, false)
+		if err == nil && report.Plan != nil {
+			plan := report.Plan
+			elevate := plan.RequiresPrivilegedReview
+			for _, a := range plan.Actions {
+				if !plan.ReviewedWithElevation && len(plan.Blockers) == 0 && a.RequiresElevation {
+					elevate = true
+				}
+			}
+			if elevate {
+				report, err = executeElevatedReport(context.Background(), profile, applyOptions, os.Stdin, os.Stderr, runtime.GOOS == "windows")
+			} else if report, err = confirmDisplayedPlan(report, os.Stdin, os.Stderr); err == nil {
+				applyOptions.ExpectedPlanDigest = plan.Digest
+				report, err = executeStage(stage, profile, applyOptions, false)
+			}
+		}
+	} else {
+		report, err = executeStage(stage, profile, applyOptions, *outputPath != "-" && !options.jsonOnly)
+		if interactiveApply && report.ExitCode == launchpad.ExitNeedsElevation {
+			report, err = executeElevatedReport(context.Background(), profile, applyOptions, os.Stdin, os.Stderr, runtime.GOOS == "windows")
 		}
 	}
 	explicitOutput := false

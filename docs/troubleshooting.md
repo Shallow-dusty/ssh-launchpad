@@ -35,6 +35,11 @@ TCC toggle, or macOS Tailscale VPN approval); follow `humanAction.instruction`
 and run the reported resume command (or pass `--wait-human 3m`). Review the JSON
 plan rather than bypassing the gate.
 
+In a container or PID namespace, sudo may hide SSH environment variables
+while the namespace hides the login process. When the parent chain ends
+before PID 1, Launchpad treats that session as SSH. Use a verified local
+console or an independent control path rather than disabling the guard.
+
 For a self-cut plan, establish a second control path first. Then use a delayed
 action with a controller-visible `host:port` external verification target. Do
 not restart Tailscale or SSH from the only session carried by that component.

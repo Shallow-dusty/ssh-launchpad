@@ -63,16 +63,8 @@ func runWizard(options globalOptions) int {
 		printVerifyNextSteps(verify, profile)
 		return finishWizard(reader, verify.ExitCode)
 	}
-	printPlainPlan(planReport)
-	if planReport.Plan != nil {
-		for _, warning := range planReport.Plan.Warnings {
-			fmt.Printf("! %s\n", warning)
-		}
-	}
+	writePlainPlan(os.Stdout, planReport.Plan)
 	if planReport.Plan != nil && len(planReport.Plan.Blockers) > 0 && !planReport.Plan.RequiresPrivilegedReview {
-		for _, blocker := range planReport.Plan.Blockers {
-			fmt.Fprintf(os.Stderr, "! %s\n", blocker)
-		}
 		return finishWizard(reader, launchpad.ExitVerificationFailed)
 	}
 	if planReport.Plan != nil && planReport.Plan.SelfCutDetected {

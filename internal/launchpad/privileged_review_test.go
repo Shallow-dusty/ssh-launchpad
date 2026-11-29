@@ -2,8 +2,26 @@ package launchpad
 
 import (
 	"context"
+	"fmt"
 	"testing"
 )
+
+func TestExternalKeyProviderStillReportsMacAuthentication(t *testing.T) {
+	s := Snapshot{Platform: PlatformMacOS, IsAdministrator: true}
+	err := fmt.Errorf("%w in fixture", errExternalKeysCommand)
+	recordSSHPolicyFailure(context.Background(), &s, err, func(context.Context, Snapshot) effectiveSSHConfig {
+		return effectiveSSHConfig{Checked: true, PubkeyAuthentication: true, AuthorizedKeysFile: "/unsupported", Ports: []int{22}}
+	})
+	if !s.SSHConfigValid || !s.SSHAuthenticationChecked || !s.SSHPubkeyAuthentication || s.SSHAuthorizedKeysFileChecked || s.SSHAuthorizedKeysFile != "" {
+		t.Fatalf("read-only authentication evidence lost or unsupported key source trusted: %+v", s)
+	}
+	p := DefaultProfile()
+	p.SSH.Port = 22
+	plan := (Planner{}).Build(p, s)
+	if len(plan.Actions) != 0 || len(plan.Blockers) != 1 || plan.Blockers[0] != err.Error() || plan.RequiresPrivilegedReview {
+		t.Fatalf("external key provider must still block: %+v", plan)
+	}
+}
 
 func TestUnreadablePolicyNeedsReviewNotSpeculativeRepair(t *testing.T) {
 	for _, platform := range []Platform{PlatformMacOS, PlatformWindows, PlatformLinux} {

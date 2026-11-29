@@ -16,6 +16,8 @@ import (
 // probe failure dead-ends the phased flow before the config action runs.
 var errSSHPolicyNotInitialized = errors.New("SSH policy file does not exist yet")
 
+var errExternalKeysCommand = errors.New("external AuthorizedKeysCommand")
+
 const (
 	windowsTargetMatchBegin = "# BEGIN SSH-LAUNCHPAD TARGET"
 	windowsTargetMatchEnd   = "# END SSH-LAUNCHPAD TARGET"
@@ -123,7 +125,7 @@ func inspectSSHFile(path, baseDir string, platform Platform, seen map[string]boo
 			return unsupportedMatch()
 		}
 		if key == "authorizedkeyscommand" && (len(fields) != 2 || !strings.EqualFold(fields[1], "none")) {
-			return fmt.Errorf("external AuthorizedKeysCommand in %s can grant access outside the managed key file; review with the host administrator before using this profile", path)
+			return fmt.Errorf("%w in %s can grant access outside the managed key file; review with the host administrator before using this profile", errExternalKeysCommand, path)
 		}
 		if key == "port" && included {
 			return fmt.Errorf("SSH Port in Include %s requires manual consolidation into sshd_config", path)

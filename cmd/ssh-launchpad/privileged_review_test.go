@@ -16,7 +16,7 @@ func TestElevatedReviewRequiresNewDigestBeforeMutation(t *testing.T) {
 		name, answer              string
 		blocked, automated, apply bool
 	}{
-		{"fresh confirmation", fresh, false, false, true}, {"old review", old, false, false, false}, {"blank", "", false, false, false}, {"blocked", fresh, true, false, false}, {"noninteractive", fresh, false, true, false},
+		{"fresh confirmation", fresh, false, false, true}, {"details before confirmation", "?\n" + fresh, false, false, true}, {"old review", old, false, false, false}, {"blank", "", false, false, false}, {"blocked", fresh, true, false, false}, {"noninteractive", fresh, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var displayed bytes.Buffer
@@ -42,6 +42,9 @@ func TestElevatedReviewRequiresNewDigestBeforeMutation(t *testing.T) {
 			r, err := reviewThenApply(context.Background(), launchpad.DefaultProfile(), launchpad.ApplyOptions{Confirmed: true, ExpectedPlanDigest: old, NonInteractive: tc.automated}, strings.NewReader(tc.answer+"\n"), &displayed, exchange)
 			if (err == nil) != tc.apply || r.Success != tc.apply || (calls == 2) != tc.apply {
 				t.Fatalf("unexpected review outcome: calls=%d report=%+v err=%v", calls, r, err)
+			}
+			if strings.Contains(displayed.String(), `"profileName":`) != strings.HasPrefix(tc.answer, "?") {
+				t.Fatal("full JSON should be opt-in")
 			}
 			if !tc.automated && !strings.Contains(displayed.String(), fresh) {
 				t.Fatal("review did not show new digest")

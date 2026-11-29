@@ -77,6 +77,14 @@ func (SystemProbe) Check(ctx context.Context, profile Profile) (Snapshot, error)
 	}()
 	wg.Wait()
 	s.Network, s.Tailscale, s.Firewall = network, tailscale, firewall
+	if (platform == PlatformLinux || platform == PlatformWSL) && profile.Transport.Mode == "tailnet" && profile.Transport.Install && !tailscale.Online {
+		info, err := os.Stat("/run/systemd/system")
+		s.systemdBooted = err == nil && info.IsDir()
+		if s.systemdBooted && tailscale.Installed {
+			out, err := runCommand(probeCtx, 5*time.Second, "systemctl", "show", "--property=ActiveState", "--value", "tailscaled.service")
+			s.tailscaledInactive = err == nil && strings.TrimSpace(string(out)) == "inactive"
+		}
+	}
 	if (platform == PlatformLinux || platform == PlatformWSL) &&
 		profile.Transport.Mode == "tailnet" && profile.Transport.Install && profile.Download.Strategy == "package-manager" && !tailscale.Installed {
 		switch s.PackageManager {
@@ -145,8 +153,7 @@ func inspectProbedSSH(ctx context.Context, s *Snapshot, profile Profile) {
 		evidence, err = readSSHPolicyEvidence(filepath.Join(filepath.Dir(s.SSHServer.Path), "sshd_config_default"), s.Platform)
 	}
 	if err != nil {
-		s.SSHPolicyError = err.Error()
-		s.sshPolicyAccessDenied = errors.Is(err, os.ErrPermission)
+		recordSSHPolicyFailure(ctx, s, err, probeSSHEffectiveConfig)
 		return
 	}
 	s.windowsStockAdminMatch = evidence.windowsStockAdmin
@@ -181,6 +188,24 @@ func inspectProbedSSH(ctx context.Context, s *Snapshot, profile Profile) {
 		}
 		s.HostKeys = readHostKeys(effective.HostKeyPaths, s.Platform)
 	}
+	recordSSHAuth(s, effective)
+}
+
+// Keep inventory separate from permission to manage a policy. On macOS -T
+// prints the daemon's settings; it does not run AuthorizedKeysCommand. Do
+// not resolve key paths, inspect keys or clear the planner blocker here.
+func recordSSHPolicyFailure(ctx context.Context, s *Snapshot, err error, probe func(context.Context, Snapshot) effectiveSSHConfig) {
+	s.SSHPolicyError = err.Error()
+	s.sshPolicyAccessDenied = errors.Is(err, os.ErrPermission)
+	if s.Platform == PlatformMacOS && errors.Is(err, errExternalKeysCommand) {
+		effective := probe(ctx, *s)
+		s.SSHConfigValid = effective.Checked
+		s.SSHPorts = effective.Ports
+		recordSSHAuth(s, effective)
+	}
+}
+
+func recordSSHAuth(s *Snapshot, effective effectiveSSHConfig) {
 	s.SSHAuthenticationChecked = effective.Checked
 	s.SSHPasswordAuthentication = effective.PasswordAuthentication
 	s.SSHKbdInteractiveAuthentication = effective.KbdInteractiveAuthentication

@@ -64,9 +64,9 @@ try {
             $relative = $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
             "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $relative"
         }
-        [IO.File]::WriteAllLines(
+        [IO.File]::WriteAllText(
             (Join-Path $stage 'bundle-checksums.txt'),
-            [string[]]$bundleHashLines,
+            (($bundleHashLines -join "`n") + "`n"),
             (New-Object Text.UTF8Encoding($false))
         )
         if ($target.Archive -eq 'zip') {
@@ -141,6 +141,6 @@ $hashLines = Get-ChildItem -LiteralPath $releaseRoot -File |
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
         "$hash  $($_.Name)"
     }
-$hashLines | Set-Content -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS') -Encoding ascii
+[IO.File]::WriteAllText((Join-Path $releaseRoot 'SHA256SUMS'), (($hashLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
 Copy-Item -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS') -Destination (Join-Path $releaseRoot 'checksums.txt')
 Write-Host "Release staging ready: $releaseRoot"

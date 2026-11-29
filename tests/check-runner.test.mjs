@@ -26,10 +26,10 @@ test("native platform selection preserves Windows Pester and Unix syntax checks"
   assert.equal(commandsFor("scripts", "linux")[1].at(-2), "TestGeneratedUnixCommandSyntaxAndShellCheck");
   const cli = commandsFor("go", "win32").find(argv => argv.at(-1) === "./cmd/ssh-launchpad");
   const output = cli[cli.indexOf("-o") + 1];
-  assert.equal(output, "build/bin/cli/ssh-launchpad.exe");
+  assert.equal(output, "build/cli/ssh-launchpad.exe");
   const wails = JSON.parse(fs.readFileSync("wails.json", "utf8"));
   assert.notEqual(output.toLowerCase(), `build/bin/${wails.outputfilename}.exe`.toLowerCase());
-  assert.ok(commandsFor("go", "win32").some(argv => argv.includes("build/bin/ssh-launchpad-hub.exe")));
+  assert.ok(commandsFor("go", "win32").some(argv => argv.includes("build/cli/ssh-launchpad-hub.exe")));
   assert.deepEqual(commandsFor("hub-container"), [[process.execPath, "scripts/check-hub-container.mjs"]]);
 });
 
@@ -51,6 +51,17 @@ test("launch errors propagate and only the fixed Windows pnpm shim uses a shell"
   assert.equal(options[0].shell, true);
   assert.equal(options[1].shell, false);
   assert.throws(() => executeCommands([{ group: "go", argv: ["go"] }], "/fixture", () => ({ error: new Error("missing executable") })), /missing executable/);
+});
+
+test("scanner tools use go.mod's toolchain even with a newer host compiler", t => {
+  quiet(t);
+  const pin = /^go (\S+)/m.exec(fs.readFileSync("go.mod", "utf8"))[1];
+  for (const group of ["security", "vuln"]) {
+    executeCommands(selectedCommands(group), process.cwd(), (_cmd, _args, options) => {
+      assert.equal(options.env.GOTOOLCHAIN, `go${pin}`);
+      return { status: 0 };
+    });
+  }
 });
 
 test("unknown selections fail before executing commands", () => {

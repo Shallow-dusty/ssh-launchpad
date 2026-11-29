@@ -23,15 +23,14 @@ node scripts/check.mjs release
 
 Use a Corepack pnpm shim or install the exact version from `frontend/package.json`
 and run frontend commands from `frontend/` so the pin is picked up. CI and
-release read the same pin. The check runner builds the CLI under `build/bin/cli/`
-so it cannot overwrite the Wails desktop executable in `build/bin/` on Windows.
+release read the same pin. Run the freshly checked CLI from `build/cli/` (the Hub is there too). Wails owns `build/bin/` and may clean it; binaries left there by older CLI builds are stale.
 
 The same runner is used by CI and release workflows. Every workflow Go setup
 reads `go.mod`, not a separate version pin; its patch-level `go` directive
 also enforces the security minimum for local builds. `quick` covers Go
 unit/vet/CLI build, generated types and documentation; `full` adds race tests,
 frontend dependency audit/build/browser tests and platform script checks.
-`release` adds staticcheck, govulncheck and gosec. None of these commands runs
+`release` adds staticcheck, govulncheck and gosec. The scanner subprocesses select the exact Go patch from `go.mod` so their export-data reader matches the compiler, even with a newer host Go. None of these commands runs
 live Apply, installer lifecycle acceptance, tagging or publication.
 
 Individual groups: `go`, `race`, `types`, `ui`, `docs`, `scripts`, `vuln`,

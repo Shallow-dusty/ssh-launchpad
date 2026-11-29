@@ -20,6 +20,18 @@ func TestReadOnlySummaryDoesNotClaimReady(t *testing.T) {
 	}
 }
 
+func TestBlockedPlanHasLocalizedReasonAndNoActionHeading(t *testing.T) {
+	previous := currentLanguage
+	currentLanguage = langZH
+	defer func() { currentLanguage = previous }()
+	issue := "external AuthorizedKeysCommand in /fixture/sshd_config can grant access outside the managed key file; review with the host administrator before using this profile"
+	var b bytes.Buffer
+	writePlainPlan(&b, &launchpad.Plan{Blockers: []string{issue}})
+	if !strings.Contains(b.String(), tr("blockedPlan")) || !strings.Contains(b.String(), tr("externalKeys", "/fixture/sshd_config")) || strings.Contains(b.String(), tr("willChange")) {
+		t.Fatal(b.String())
+	}
+}
+
 func TestCLIUsesReasonMetadataRatherThanErrorWords(t *testing.T) {
 	previous := currentLanguage
 	currentLanguage = langZH

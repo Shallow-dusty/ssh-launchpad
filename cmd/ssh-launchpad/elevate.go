@@ -48,20 +48,8 @@ func reviewThenApply(ctx context.Context, profile launchpad.Profile, options lau
 	if in == nil || options.NonInteractive {
 		return reject(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, tr("reviewPrivilegedPlan"))
 	}
-	preview := json.NewEncoder(out)
-	preview.SetIndent("", "  ")
-	if err := preview.Encode(review.Plan); err != nil {
-		return reject(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, err.Error())
-	}
-	if len(review.Plan.Blockers) != 0 {
-		return reject(launchpad.ExitVerificationFailed, launchpad.ReasonVerificationFailed, strings.Join(review.Plan.Blockers, " "))
-	}
-	// Require the digest rather than a buffered/pre-entered 'y'. The token
-	// displayed here binds this separate confirmation to the elevated review.
-	fmt.Fprintln(out, tr("reviewPrivilegedPlan"))
-	answer, readErr := bufio.NewReader(in).ReadString('\n')
-	if readErr != nil || !strings.EqualFold(strings.TrimSpace(answer), review.Plan.Digest) {
-		return reject(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, tr("noChanges"))
+	if confirmation, err := confirmDisplayedPlan(review, in, out); err != nil {
+		return confirmation, err
 	}
 	options.Confirmed, options.ExpectedPlanDigest = true, review.Plan.Digest
 	return exchange(ctx, func(response string) elevationprotocol.Request {
@@ -71,6 +59,41 @@ func reviewThenApply(ctx context.Context, profile launchpad.Profile, options lau
 		}
 		return request
 	})
+}
+
+func confirmDisplayedPlan(review launchpad.Report, in io.Reader, out io.Writer) (launchpad.Report, error) {
+	plan := review.Plan
+	writePlainPlan(out, plan)
+	fmt.Fprintf(out, "digest: %s\n", plan.Digest)
+	fail := func(code int, reason launchpad.FailureReason, message string) (launchpad.Report, error) {
+		review.Success, review.ExitCode, review.ReasonCode, review.Error = false, code, reason, message
+		return review, errors.New(message)
+	}
+	if len(plan.Blockers) != 0 {
+		return fail(launchpad.ExitVerificationFailed, launchpad.ReasonVerificationFailed, strings.Join(plan.Blockers, " "))
+	}
+	reader := bufio.NewReader(in)
+	for {
+		fmt.Fprintln(out, tr("reviewDigest"))
+		answer, err := reader.ReadString('\n')
+		if err != nil {
+			break
+		}
+		answer = strings.TrimSpace(answer)
+		if answer == "?" {
+			enc := json.NewEncoder(out)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(plan); err != nil {
+				break
+			}
+			continue
+		}
+		if plan.Digest != "" && strings.EqualFold(answer, plan.Digest) {
+			return review, nil
+		}
+		break
+	}
+	return fail(launchpad.ExitConfirmationRequired, launchpad.ReasonConfirmationRequired, tr("noChanges"))
 }
 
 func executeProtocolRequest(ctx context.Context, profileName string, windows, nonInteractive bool, newRequest func(string) elevationprotocol.Request) (launchpad.Report, error) {

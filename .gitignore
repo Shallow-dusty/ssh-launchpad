@@ -11,6 +11,7 @@
 /frontend/test-results/
 /frontend/playwright-report/
 /build/bin/
+/build/cli/
 /build/audit/
 /build/cloud/
 /build/contracts/

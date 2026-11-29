@@ -10,7 +10,7 @@ This document owns the current version, verified scope, and open boundaries.
 | --- | --- |
 | Published release | [v1.0.0](https://github.com/Shallow-dusty/ssh-launchpad/releases/tag/v1.0.0) (tag at `bc6df1b`, published 2026-11-29) |
 | Source version | `1.0.0` (`VERSION`, Go `launchpad.Version`, `frontend/package.json`, `wails.json`, and release scripts aligned) |
-| Last green CI | Main CI run [`46241414427`](https://github.com/Shallow-dusty/ssh-launchpad/actions/runs/46241414427) — 9/9 jobs passed (Linux, macOS, Windows, UI, scripts, vuln, secrets, hub-container) |
+| Last green CI | Main CI run [`46255416186`](https://github.com/Shallow-dusty/ssh-launchpad/actions/runs/46255416186) — 9/9 jobs passed (Linux, macOS, Windows, UI, scripts, vuln, secrets, hub-container) |
 | Last green Release | Release run [`46241422772`](https://github.com/Shallow-dusty/ssh-launchpad/actions/runs/46241422772) — 12/12 jobs passed (6 CLI bundles, Windows Studio installer + `v0.2.5 → v1.0.0` upgrade smoke, Linux amd64/arm64 Hub binaries + multi-arch GHCR image, 17 release assets) |
 | Real-machine acceptance | Disposable Azure Windows Server 2022 Apply/Verify/Rollback round (2026-09-15/16); live dual-listener Hub cutover verified on operator's Tailnet host (2026-11-29) |
 | Legacy repository | `Shallow-dusty/remote-onboarder` merged into this repository and archived read-only on GitHub (2026-11-29) |
@@ -37,7 +37,7 @@ and [platform support](docs/platform-support.md) for the execution contract.
 
 Dated evidence records (not duplicated here):
 
-- [Devin host reports and post-v1.0.0 regression verification](docs/records/devin-host-regression-2026-11-29.md) — unreleased working tree; includes a native Linux SSH/lock check.
+- [Devin host reports and post-v1.0.0 regression verification](docs/records/devin-host-regression-2026-11-29.md) — rounds 1–3, including native Ubuntu SSH/rollback and remaining acceptance items.
 - [Unified v1.0.0 integration and release record, 2026-11-29](docs/records/unified-v1-release-2026-11-29.md)
 - [Code consolidation and security refresh, 2026-10-09](docs/records/code-consolidation-2026-10-09.md)
 - [Real-machine acceptance, 2026-09-15/16](docs/records/acceptance-2026-09.md)

@@ -7,7 +7,7 @@ import {
   powerIcon, repairIcon, searchIcon, shieldIcon, slidersIcon, uploadIcon,
   warningIcon
 } from "./icons";
-import { planReview } from "./plan-review";
+import { diagnosticText, planReview } from "./plan-review";
 import type { ElevatedJob, PlanAction, Profile, PublicKeyInfo, Report, Snapshot } from "./types";
 
 export type WizardMode = "setup" | "repair";
@@ -231,7 +231,7 @@ function renderBlockedPrepare(
   keyNeeded: boolean, selected: string, blockers: string[]
 ): string {
   return `
-    ${resultBanner("bad", t("prepareBlocked"), blockers.join(" "), t)}
+    ${resultBanner("bad", t("prepareBlocked"), blockers.map(b => diagnosticText(b, t)).join(" "), t)}
     <div class="summary-rows">
       ${renderNetworkSummary(state, t)}
       ${keyNeeded ? renderKeySummary(state, t, selected) : ""}
@@ -405,7 +405,7 @@ function renderFinishStep(state: ViewState, t: Translate): string {
     return `
       ${resultBanner("warn", t("verifyPending"), t("verifyPendingBody"), t)}
       ${report?.error ? resultBanner("warn", t("verifyFailed"), report.error, t) : ""}
-      ${report?.plan?.blockers?.length ? `<ul class="fix-list">${report.plan.blockers.map((blocker) => `<li>${warningIcon()}<span>${escapeHtml(blocker)}</span></li>`).join("")}</ul>` : ""}
+      ${report?.plan?.blockers?.length ? `<ul class="fix-list">${report.plan.blockers.map((blocker) => `<li>${warningIcon()}<span>${escapeHtml(diagnosticText(blocker, t))}</span></li>`).join("")}</ul>` : ""}
       ${report?.plan ? renderChangeList(state, t, report.plan) : ""}
       <div class="wizard-actions"><button id="verify-again" class="button secondary">${t("verifyRetry")}</button><button id="review-remaining" class="button primary">${t("replanAfterVerify")}</button></div>`;
   }

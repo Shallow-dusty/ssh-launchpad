@@ -39,7 +39,11 @@ const rockyIPv6Policy = `allow-host-ipv6 (active)
     rule family="ipv6" icmp-type name="neighbour-advertisement" accept
     rule family="ipv6" icmp-type name="neighbour-solicitation" accept
     rule family="ipv6" icmp-type name="router-advertisement" accept
-    rule family="ipv6" icmp-type name="redirect" accept`
+    rule family="ipv6" icmp-type name="redirect" accept
+    rule family="ipv6" icmp-type name="mld-listener-done" accept
+    rule family="ipv6" icmp-type name="mld-listener-query" accept
+    rule family="ipv6" icmp-type name="mld-listener-report" accept
+    rule family="ipv6" icmp-type name="mld2-listener-report" accept`
 
 func rockyFirewalldQueries() map[string]string {
 	fixture := map[string]string{

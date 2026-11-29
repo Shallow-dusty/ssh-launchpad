@@ -124,6 +124,21 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 				plan.Actions = append(plan.Actions, action)
 			}
 		}
+		if installTransport && snapshot.Tailscale.Installed && snapshot.tailscaledInactive {
+			plan.Blockers = append(plan.Blockers, "The existing tailscaled service is stopped. Start it and run Check again to verify its current Tailnet before authorizing sign-in.")
+			return plan
+		}
+		if (snapshot.Platform == PlatformLinux || snapshot.Platform == PlatformWSL) && installTransport && len(plan.Blockers) == 0 && !snapshot.Tailscale.Installed {
+			if !snapshot.systemdBooted {
+				plan.Blockers = append(plan.Blockers, "Automatic Tailscale setup needs a running systemd. Install and start tailscaled with the host's service manager, then run Check again.")
+				return plan
+			}
+			a := baseAction("enable-tailscaled", "enable_tailscaled", "transport", RiskMedium, "Enable and start tailscaled", "The Tailscale daemon must be running before sign-in. Like the installed package, its startup setting is retained on rollback.")
+			a.RequiresElevation = true
+			a.Reversible = false
+			a.Command = []string{"systemctl", "enable", "--now", "tailscaled.service"}
+			plan.Actions = append(plan.Actions, a)
+		}
 		switch {
 		case len(plan.Blockers) > 0:
 			// The blocker above already explains why no transport action was planned.
@@ -414,7 +429,7 @@ func containsInt(values []int, value int) bool {
 
 func isSelfCutOperation(operation string) bool {
 	switch operation {
-	case "configure_sshd", "enable_sshd", "configure_firewall", "install_tailscale", "install_ssh", "repair_ssh_install", "authenticate_tailscale":
+	case "configure_sshd", "enable_sshd", "configure_firewall", "install_tailscale", "enable_tailscaled", "install_ssh", "repair_ssh_install", "authenticate_tailscale":
 		return true
 	default:
 		return false
