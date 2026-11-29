@@ -105,7 +105,7 @@ SectionEnd
 Section "uninstall"
     !insertmacro wails.setShellContext
 
-    IfFileExists "$INSTDIR\.ssh-launchpad-install" +3 0
+    IfFileExists "$INSTDIR\.ssh-launchpad-install" +4 0
         MessageBox MB_OK|MB_ICONSTOP "The SSH Launchpad install marker is missing. Refusing to remove application files from $INSTDIR."
         ; Silent uninstalls skip the message box, so the exit code is the only
         ; way a caller can tell a refusal from a successful removal.

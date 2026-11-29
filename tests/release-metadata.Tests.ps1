@@ -75,7 +75,9 @@ Describe 'Release metadata contract' {
         $nsi = Get-Content -LiteralPath (Join-Path $script:Root 'packaging\windows\installer\project.nsi') -Raw
         $nsi | Should -Match 'Refusing to remove application files'
         # Silent uninstalls skip the message box, so only a non-zero exit code
-        # can distinguish a refusal from a completed removal.
+        # can distinguish a refusal from a completed removal, and the jump must
+        # skip MessageBox + SetErrorLevel + Abort (3 instructions -> +4).
+        $nsi | Should -Match 'IfFileExists\s+"\$INSTDIR\\\.ssh-launchpad-install"\s+\+4\s+0'
         $nsi | Should -Match '(?s)Refusing to remove application files.*?SetErrorLevel\s+68'
     }
 
