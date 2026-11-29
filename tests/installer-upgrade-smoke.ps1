@@ -99,7 +99,26 @@ finally {
             Remove-Item -LiteralPath $sentinel -Force
         }
         if ($installDirectory -and (Test-Path -LiteralPath $installDirectory)) {
-            Remove-Item -LiteralPath $installDirectory -Force
+            # NSIS spawns a temporary self-deleting copy of uninstall.exe in %TEMP%,
+            # so uninstall.exe inside $installDirectory can linger briefly after the
+            # parent process exits; without -Recurse PowerShell 7 in non-interactive
+            # mode throws a NullReferenceException trying to prompt on a non-empty dir.
+            $deadline = (Get-Date).AddSeconds(10)
+            while ((Test-Path -LiteralPath $installDirectory) -and @(Get-ChildItem -LiteralPath $installDirectory -Force -ErrorAction SilentlyContinue).Count -gt 0 -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 200
+            }
+            if (Test-Path -LiteralPath $installDirectory) {
+                $remaining = @(Get-ChildItem -LiteralPath $installDirectory -Force -ErrorAction SilentlyContinue)
+                if ($remaining.Count -eq 0) {
+                    Remove-Item -LiteralPath $installDirectory -Force
+                } else {
+                    $unexpected = @($remaining | Where-Object { $_.Name -ne 'uninstall.exe' })
+                    if ($unexpected.Count -gt 0) {
+                        throw "Unexpected files remain in install directory after uninstall: $($unexpected.Name -join ', ')"
+                    }
+                    Remove-Item -LiteralPath $installDirectory -Recurse -Force
+                }
+            }
         }
     }
     if ((Get-LaunchpadEntries).Count -ne 0) {
