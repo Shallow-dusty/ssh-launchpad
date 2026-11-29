@@ -1,0 +1,21 @@
+[Unit]
+Description=SSH Launchpad Hub
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=ssh-launchpad-hub
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/ssh-launchpad-hub/ssh-launchpad-hub --private-listen 127.0.0.1:18765 --public-listen 127.0.0.1:18766 --data /var/lib/ssh-launchpad-hub --trust-loopback-proxy
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

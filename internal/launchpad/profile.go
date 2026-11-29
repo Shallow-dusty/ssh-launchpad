@@ -1,6 +1,7 @@
 package launchpad
 
 import (
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
@@ -28,25 +30,39 @@ var supportedPublicKeyTypes = map[string]bool{
 }
 
 func ValidatePublicKey(value string) error {
+	_, err := parseControllerPublicKey(value)
+	return err
+}
+
+func parseControllerPublicKey(value string) (ssh.PublicKey, error) {
 	value = strings.TrimSpace(value)
 	if len(value) == 0 || len(value) > 16*1024 {
-		return errors.New("public key must contain between 1 and 16384 bytes")
+		return nil, errors.New("public key must contain between 1 and 16384 bytes")
 	}
 	if strings.Contains(strings.ToUpper(value), "PRIVATE KEY") {
-		return errors.New("private keys are not accepted")
+		return nil, errors.New("private keys are not accepted")
+	}
+	if strings.ContainsAny(value, "\r\n\x00") {
+		return nil, errors.New("public key must occupy exactly one line")
 	}
 	key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(value))
-	if err != nil || len(strings.TrimSpace(string(rest))) != 0 || len(options) != 0 {
-		return errors.New("value is not a supported OpenSSH public key")
+	fields := strings.Fields(value)
+	if err != nil || len(fields) < 2 || fields[0] != key.Type() || len(rest) != 0 || len(options) != 0 {
+		return nil, errors.New("value is not a supported OpenSSH public key")
 	}
 	if !supportedPublicKeyTypes[key.Type()] {
-		return fmt.Errorf("unsupported OpenSSH public key type %q", key.Type())
+		return nil, fmt.Errorf("unsupported OpenSSH public key type %q", key.Type())
 	}
-	return nil
+	if cryptoKey, ok := key.(ssh.CryptoPublicKey); ok {
+		if rsaKey, ok := cryptoKey.CryptoPublicKey().(*rsa.PublicKey); ok && rsaKey.N.BitLen() < 2048 {
+			return nil, errors.New("RSA public keys must be at least 2048 bits")
+		}
+	}
+	return key, nil
 }
 
 func publicKeyFingerprint(value string) (string, error) {
-	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(value)))
+	key, err := parseControllerPublicKey(value)
 	if err != nil {
 		return "", err
 	}
@@ -63,9 +79,10 @@ func DefaultProfile() Profile {
 			Port:                   22,
 			PublicKeys:             []string{},
 			PasswordAuthentication: false,
+			AdminAccessMode:        AdminTargetUserOnly,
 		},
 		Transport: TransportProfile{Mode: "tailnet", Install: false},
-		Exposure:  ExposureProfile{Mode: "tailnet", CustomCIDRs: []string{}},
+		Exposure:  ExposureProfile{Mode: "tailnet", CustomCIDRs: []string{}, FirewallPolicy: FirewallStrict},
 		Download: DownloadProfile{
 			Strategy: "official",
 			Retries:  3,
@@ -136,6 +153,11 @@ func (p Profile) Validate() error {
 	if p.SSH.Port < 1 || p.SSH.Port > 65535 {
 		errs = append(errs, errors.New("ssh.port must be between 1 and 65535"))
 	}
+	switch p.SSH.AdminAccessMode {
+	case "", AdminTargetUserOnly, AdminShared:
+	default:
+		errs = append(errs, errors.New("ssh.adminAccessMode must be target-user-only or administrators-shared"))
+	}
 	if len(p.SSH.PublicKeys) > 128 {
 		errs = append(errs, errors.New("ssh.publicKeys may contain at most 128 keys"))
 	} else {
@@ -149,6 +171,9 @@ func (p Profile) Validate() error {
 	case "tailnet", "lan", "custom", "none":
 	default:
 		errs = append(errs, fmt.Errorf("unsupported transport.mode %q", p.Transport.Mode))
+	}
+	if v := p.Transport.ExpectedTailnet; v != "" && (p.Transport.Mode != "tailnet" || len(v) > 253 || strings.TrimSpace(v) != v || strings.ContainsAny(v, "\r\n\x00 /")) {
+		errs = append(errs, errors.New("invalid expected Tailnet name"))
 	}
 	if authKey := strings.TrimSpace(p.Transport.AuthKey); authKey != "" {
 		if p.Transport.Mode != "tailnet" {
@@ -164,6 +189,17 @@ func (p Profile) Validate() error {
 	case "tailnet", "lan", "custom", "none":
 	default:
 		errs = append(errs, fmt.Errorf("unsupported exposure.mode %q", p.Exposure.Mode))
+	}
+	switch p.Exposure.FirewallPolicy {
+	case "", FirewallStrict, FirewallScopedAssist, FirewallNone:
+	default:
+		errs = append(errs, errors.New("exposure.firewallPolicy must be strict, scoped-assist or none"))
+	}
+	if p.Exposure.FirewallPolicy == FirewallScopedAssist && p.Exposure.Mode != "tailnet" && p.Exposure.Mode != "custom" {
+		errs = append(errs, errors.New("scoped-assist firewall policy requires Tailnet or explicit CIDRs"))
+	}
+	if p.SSH.PasswordAuthentication && p.firewallPolicy() != FirewallStrict {
+		errs = append(errs, errors.New("scoped-assist and none firewall policies require public-key-only SSH"))
 	}
 	if p.Exposure.Mode == "tailnet" && p.Transport.Mode != "tailnet" {
 		errs = append(errs, errors.New("tailnet exposure requires transport.mode tailnet"))
@@ -183,6 +219,15 @@ func (p Profile) Validate() error {
 	case "official", "package-manager", "mirror", "proxy", "offline", "cache":
 	default:
 		errs = append(errs, fmt.Errorf("unsupported download.strategy %q", p.Download.Strategy))
+	}
+	if err := components.ValidateSelection(p.Components); err != nil {
+		errs = append(errs, err)
+	}
+	if p.Download.OpenSSHProvider != "" && p.Download.OpenSSHProvider != components.WindowsCapability && p.Download.OpenSSHProvider != components.MSIOfficial {
+		errs = append(errs, errors.New("download.openSshProvider must be windows-capability or msi-official"))
+	}
+	if len(p.Download.OfflineDir) > 4096 || strings.ContainsAny(p.Download.OfflineDir, "\x00\r\n") {
+		errs = append(errs, errors.New("invalid download.offlineDir"))
 	}
 	if p.Download.Strategy == "mirror" {
 		if err := validateHTTPSURL(p.Download.MirrorBaseURL); err != nil {
@@ -219,6 +264,32 @@ func (p Profile) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (p Profile) HasComponent(id string) bool {
+	if p.Components == nil {
+		return id != components.Telemetry && id != components.GUI
+	}
+	for _, selected := range p.Components {
+		if selected == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (p Profile) configuresSSH() bool {
+	return p.SSH.Enabled && p.HasComponent(components.SSHHardening)
+}
+
+func (p Profile) firewallPolicy() FirewallPolicy {
+	if !p.HasComponent(components.Firewall) || p.Exposure.Mode == "none" || p.Exposure.FirewallPolicy == FirewallNone {
+		return FirewallNone
+	}
+	if p.Exposure.FirewallPolicy == FirewallScopedAssist {
+		return FirewallScopedAssist
+	}
+	return FirewallStrict
 }
 
 func validateHTTPSURL(raw string) error {

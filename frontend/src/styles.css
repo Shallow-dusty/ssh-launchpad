@@ -343,3 +343,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .muted, .small-note { color: var(--text); }
   .result-banner { forced-color-adjust: none; }
 }
+
+.home-primary { flex-wrap: wrap; justify-content: center; }
+.component-fieldset { border: 0; border-top: 1px solid var(--line); padding: .9rem 0; margin: .75rem 0; min-inline-size: 0; }
+.component-fieldset legend { padding: 0 .5rem 0 0; font-weight: 650; }
+.component-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; margin: .4rem 0 1rem; }
+.component-card { display: flex; align-items: center; gap: .65rem; border: 1px solid var(--line); border-radius: .65rem; padding: .7rem .85rem; cursor: pointer; }
+.component-card:has(input:checked) { border-color: currentColor; }
+.component-card input { min-width: 0; width: auto; }
+.access-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.access-error { border-left: .25rem solid currentColor; padding-left: .65rem; }

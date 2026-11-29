@@ -9,8 +9,9 @@ real-host or remote CI evidence.
 | Item | Recorded state |
 | --- | --- |
 | Published release | [v0.2.5](https://github.com/Shallow-dusty/ssh-launchpad/releases/tag/v0.2.5) |
-| Source version | **v0.2.6 candidate**, not tagged or published in this baseline |
-| Last recorded green CI | Run `34736001130`, commit `68ee28f`; all eight jobs passed. This is not proof of CI on later commits. |
+| Source version | **Unified v1.0.0 candidate**; not tagged or published |
+| Version contract | `VERSION`, CLI, Studio and release packaging use the same candidate version |
+| Prior acceptance | CI run `34736001130` belongs to the earlier v0.2.6 line; the Unified candidate uses its own three-platform release matrix |
 | Real-machine acceptance | One disposable Azure Windows Server 2022 round, 2026-09-15/16; details below |
 
 ## What the product does
@@ -70,6 +71,32 @@ Detailed evidence, not duplicate status summaries:
   mutation acceptance was performed. Source responsibilities are in
   [development](docs/development.md#source-responsibilities).
 
+## Unified v1.0 engine integration
+
+M1 adds service-bound Windows SSH probes, initiating-user UAC authorization,
+three firewall policies, macOS drop-in recovery and SSH connection handoff.
+The [engine contract](docs/architecture.md#firewall-policy) and
+[platform support](docs/platform-support.md) describe the supported paths.
+
+M2 adds the standalone [dual-listener Hub](docs/hub-deployment.md), E2E
+ticket encoding, and a redacted telemetry spool with verified HTTPS
+uploads. The private endpoint remains compatible with existing event logs
+and artifact names.
+
+M3 adds the [pinned component catalog](docs/components.md), offline
+staging and explicit permission-wall reports. Component installation and
+permission transitions are covered with fixtures and mock command runners.
+
+M4 adds [host/join/revoke and stdio MCP](docs/agent-contract.md), with
+manual or OAuth-backed tickets and an exact-session recovery manifest. The
+integrated flow is exercised against a local dual-listener Hub with mock
+platform commands and a synthetic OAuth server.
+
+M5 integrates the Studio access-code flow, component selection and revoke.
+Release inputs include six portable platforms, Windows x64 Studio,
+Linux Hub binaries and a multi-arch image, and verified installers with
+Homebrew/Scoop manifests. See the [release checklist](docs/release-verification.md).
+
 ## Open validation and product limits
 
 - Unelevated Windows Apply must still be verified end to end: exit 4
@@ -81,8 +108,9 @@ Detailed evidence, not duplicate status summaries:
 - Winget-less Windows hosts cannot use one global download strategy for both
   OpenSSH capability installation and offline Tailscale installation; the first
   round used two stages.
-- UFW custom raw rules are not inventoried. Third-party broad firewall rules
-  can admit access beyond this tool's managed scopes; the plan warns.
+- UFW custom raw rules are outside the supported audit. Strict mode blocks
+  on visible foreign broad rules; scoped-assist preserves them and reports
+  only scoped-rule confidence.
 - Rollback is fail-fast and only covers reversible actions. A failed recovery
   stops the chain and requires journal review; software installation and
   Tailnet membership may remain.
@@ -95,10 +123,10 @@ Detailed evidence, not duplicate status summaries:
 
 The October rescan of Go 1.25.13 reported ten reachable standard-library
 advisories requiring Go 1.26.9; the earlier September clean scan is historical.
-The user-approved upgrade now requires **Go 1.26.9** in `go.mod` and updates
-`golang.org/x/crypto` to **v0.56.0** for GO-2026-6354/6355. The final
-post-upgrade govulncheck reports **0 reachable vulnerabilities**, no advisories
-in imported packages, and one module-only advisory.
+The October upgrade moved to Go 1.26.9 and `golang.org/x/crypto` v0.56.0.
+The M2 build requires **Go 1.26.11** in both `go.mod` and the Hub Dockerfile
+to address GO-2026-6809 (certificate distrust) and GO-2026-6859 (HTTP
+request-size handling).
 
 The separate GO-2026-5932 (unmaintained openpgp) use review is complete: the
 current production dependency graph contains no openpgp package. Its upstream

@@ -1,8 +1,8 @@
 # SSH Launchpad
 
-不用命令行，也不用先学 SSH。SSH Launchpad 用一个中文向导，让这台电脑可以被你从另一台电脑安全连接。
+SSH Launchpad 把一次性接入码、桌面向导、跨平台 CLI 和自建 Hub 合在一起。被协助者先核对并同意变更，协助结束后可撤销本次接入。
 
-> 当前源码为 v0.2.6 候选；可下载版本以 Release 为准。验证范围见 [STATUS](STATUS.md)。
+> 当前源码为 Unified v1.0 候选；可下载版本以 GitHub Releases 为准。验证范围见 [STATUS](STATUS.md)。
 >
 > 接手开发先看 [当前状态](STATUS.md)、[下一步](ROADMAP.md) 和[目录与开发说明](docs/development.md)。现行交互记录见[前端优化](docs/records/ui-refinement-2026-09.md)，早期截图已[归档](docs/90.Archive/01.2026-08-audits/ARCHIVE_NOTE.md)。
 
@@ -22,6 +22,14 @@
 `SSH-Launchpad_*_Windows_x64_Portable.zip`，完整解压后双击
 `开始使用 SSH Launchpad.cmd`。它已包含独立 exe、中文/英文双击入口、示例配置、
 双语离线帮助和包内校验清单，不需要 Go、Node、Wails 或 PowerShell 项目环境。
+
+## 使用接入码
+
+- **协助者**：在控制端运行 `ssh-launchpad host create --json`，把一次性接入码只交给目标机使用者。
+- **被协助者**：桌面首页选择「我有接入码（一键协助）」，查看组件、防火墙档位和私网日志地址，确认后再执行。CLI 可从标准输入读取接入码。
+- **结束协助**：目标机点「结束协助并撤销」，或执行 `ssh-launchpad revoke --session SESSION_ID --yes`；之后协助者关闭会话。
+
+控制端、目标端命令和 MCP 见 [Agent 契约](docs/agent-contract.md)；双面 Hub 见 [部署手册](docs/hub-deployment.md)。
 
 ## 先分清两台电脑
 
@@ -56,7 +64,7 @@
 - 重复运行先重新检查差异；失败后停止后续步骤，按执行记录尝试恢复可逆改动。恢复失败或旧后台任务需人工核查，不能承诺完整撤销。
 - UFW 自定义 raw rules 不在当前自动清单范围内；此类目标需要人工检查，详见[验证盲区](docs/records/audit-2026-09.md)。
 - 下载必须使用可信 HTTPS 来源并通过 SHA-256，不会关闭 TLS 校验。
-- 默认不收集遥测；导出的支持报告会脱敏主机名、IP、用户名路径、公钥注释和凭据样式字段。
+- 不收集使用统计。协助日志只在选中对应组件后发往确认页显示的私网 Hub；支持报告会脱敏。
 
 ## Portable 与离线
 
@@ -68,7 +76,10 @@ Linux 文件管理器也可能要求先允许执行；详情见包内双语离�
 还需要相应平台依赖。仓库提供
 [`new-offline-pack`](docs/offline-pack.md) 命令生成带来源、许可声明和 SHA-256 的本地依赖包；
 不具备再分发许可的第三方安装器不会进入源码或标准 Release。
-目前仅 Windows Tailscale 适配器支持 pinned `offlineBundle`；OpenSSH 离线安装应先使用平台可信的包管理/servicing 工具完成，不支持的组合会在 Plan 阶段阻止。
+统一版可用 [`components cache`](docs/components.md) 预取 Windows OpenSSH/Tailscale MSI 或 macOS Tailscale PKG，并在 Plan/Apply 中指明同一个 `--offline-dir`。
+
+统一版 Release 提供 `install.sh` 和 `install.ps1`。先下载脚本到本地，再以 `sh ./install.sh version`
+或 `powershell -NoProfile -File .\install.ps1 version` 运行。脚本对平台压缩包核对 `SHA256SUMS` 后才运行 CLI，并原样透传参数。
 
 ## CLI 与自动化
 
@@ -96,10 +107,8 @@ open `Start SSH Launchpad.cmd`. The flow is Check → Ready to install → Finis
 
 ## 相关项目
 
-- [SSH-Launchpad OneClick（Remote-Onboarder）](https://github.com/Shallow-dusty/remote-onboarder)：
-  极简 Windows x64 单文件产品线 —— 一个内嵌 OpenSSH/Tailscale MSI 与密钥的
-  IExpress 自解压 EXE，接收方双击并同意 UAC 后按终端提示操作，无需 WebView2。
-  适合协助者预置公钥/短期凭据后发给可信接收方的一次性场景；不强制覆盖陌生网络策略。
+- [Remote-Onboarder](https://github.com/Shallow-dusty/remote-onboarder) 是统一版的来源项目。
+  新协助会话使用一次性接入码与按需下载，不再分发内嵌凭据的定制安装包。
 
 ## 文档
 

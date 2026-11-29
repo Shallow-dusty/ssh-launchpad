@@ -1,0 +1,14 @@
+# Only checked-in sources needed by deploy/hub/Dockerfile enter the context.
+**
+!go.mod
+!go.sum
+!internal/
+!internal/**
+!cmd/
+!cmd/ssh-launchpad-hub/
+!cmd/ssh-launchpad-hub/**
+!deploy/
+!deploy/hub/
+!deploy/hub/Dockerfile
+internal/**/*_test.go
+cmd/ssh-launchpad-hub/**/*_test.go

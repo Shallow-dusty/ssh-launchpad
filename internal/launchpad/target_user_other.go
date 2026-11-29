@@ -3,11 +3,20 @@
 package launchpad
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strings"
 )
+
+func nativeWindowsProgramFiles() string { return "" }
+
+func CurrentWindowsTarget() (*WindowsTarget, error) { return nil, nil }
+
+func resolveWindowsTarget(context.Context) (*resolvedWindowsTarget, error) {
+	return nil, errors.New("cannot resolve the Windows target identity")
+}
 
 func targetUserHome() (string, error) {
 	if os.Geteuid() == 0 {
@@ -29,15 +38,4 @@ func targetUserIdentity() (string, bool) {
 		}
 	}
 	return name, os.Geteuid() == 0
-}
-
-func authorizedKeysPath(snapshot Snapshot) (string, error) {
-	if snapshot.SSHAuthorizedKeysFile != "" {
-		return snapshot.SSHAuthorizedKeysFile, nil
-	}
-	home, err := targetUserHome()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".ssh", "authorized_keys"), nil
 }

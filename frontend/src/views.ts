@@ -1,3 +1,4 @@
+import { componentCards } from "./access";
 import type { Language, MessageKey } from "./i18n";
 import { escapeHtml } from "./browser-utils";
 import {
@@ -29,6 +30,7 @@ export interface ViewState {
   verifyReport?: Report;
   busy: boolean;
   detectedKeys: PublicKeyInfo[];
+  componentIDs: string[];
   selectedKey?: PublicKeyInfo;
   progress: Array<{ kind: string; message: string; actionId?: string }>;
   installState: InstallState;
@@ -54,7 +56,10 @@ export function renderHome(state: ViewState, t: Translate): string {
         <p class="eyebrow">${t("version")}</p>
         <h1>${t("homeHeroTitle")}</h1>
         <p class="lead">${t("homeHeroLead")}</p>
-        <button id="hero-start" class="button primary hero-action">${launchIcon()} ${t("homeHeroAction")}</button>
+        <div class="toolbar home-primary">
+          <button id="access-start" class="button primary hero-action">${keyIcon()} ${t("accessEntry")}</button>
+          <button id="hero-start" class="button secondary hero-action">${launchIcon()} ${t("homeHeroAction")}</button>
+        </div>
         <p class="hero-meta">${t("homeHeroMeta")}</p>
       </section>
       <ol class="flow-preview" aria-label="${t("flowTitle")}">
@@ -438,6 +443,7 @@ export function renderAdvanced(state: ViewState, t: Translate): string {
         ${selectField("exposure-mode", t("exposure"), profile.exposure.mode, [["tailnet", t("optionTailnet")], ["lan", t("optionLan")], ["custom", t("optionCustom")], ["none", t("optionNone")]])}
         ${selectField("download-strategy", t("downloadSource"), profile.download.strategy, [["official", t("optionOfficial")], ["package-manager", t("optionPackageManager")], ["mirror", t("optionMirror")], ["proxy", t("optionProxy")], ["offline", t("optionOffline")], ["cache", t("optionCache")]])}
       </div>
+      ${state.componentIDs.length ? componentCards("advanced", state.componentIDs, profile.components ?? state.componentIDs.filter((id) => id !== "telemetry"), profile.exposure.firewallPolicy ?? "strict", t, state.busy) : ""}
       <label class="check-row"><input id="prevent-self-cut" type="checkbox" ${profile.safety.preventSelfCut ? "checked" : ""}/><span>${t("preventSelfCut")}</span></label>
       <label class="check-row"><input id="auto-rollback" type="checkbox" ${profile.safety.autoRollback ? "checked" : ""}/><span>${t("autoRollback")}</span></label>
     </section>

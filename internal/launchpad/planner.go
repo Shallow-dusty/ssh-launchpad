@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Shallow-dusty/ssh-launchpad/internal/components"
 )
 
 type Planner struct{}
@@ -27,6 +29,9 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 	}
 	defer func() {
 		for index := range plan.Actions {
+			if profile.sessionID != "" && plan.Actions[index].Mutating {
+				plan.Actions[index].RequiresElevation = true
+			}
 			if snapshot.SessionTransport == "ssh" && isSelfCutOperation(plan.Actions[index].Operation) {
 				plan.Actions[index].SelfCutRisk = true
 				if plan.Actions[index].Risk == RiskLow || plan.Actions[index].Risk == RiskMedium {
@@ -41,6 +46,16 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		plan.NoChanges = len(plan.Actions) == 0 && len(plan.Blockers) == 0
 		plan.Digest = PlanDigest(profile, plan)
 	}()
+	if profile.sessionID != "" {
+		plan.Session = &PlanSession{ID: profile.sessionID, TargetUser: snapshot.TargetUser, SSHDRunning: snapshot.SSHService.Running, SSHDStartPolicy: snapshot.SSHService.StartPolicy}
+		if snapshot.windowsTarget != nil {
+			plan.Session.TargetSID = snapshot.windowsTarget.SID
+		}
+		if snapshot.TargetUser == "" {
+			plan.Blockers = append(plan.Blockers, "Identify the target user before starting a managed session.")
+			return plan
+		}
+	}
 	if profile.Target.Platform != PlatformAuto && profile.Target.Platform != snapshot.Platform {
 		plan.Blockers = append(plan.Blockers, fmt.Sprintf("The profile targets %s, but this process detected %s. Apply is blocked on the wrong target platform.", profile.Target.Platform, snapshot.Platform))
 		return plan
@@ -49,14 +64,49 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		plan.Blockers = append(plan.Blockers, "The profile requires a WSL target, but this process is not running inside WSL.")
 		return plan
 	}
-	if !profile.SSH.Enabled {
-		plan.NoChanges = true
+	if !profile.SSH.Enabled && profile.Components == nil {
 		plan.Warnings = append(plan.Warnings, "SSH is disabled in the selected profile; no SSH mutations were planned.")
 		return plan
 	}
-	if profile.Transport.Mode == "tailnet" && !snapshot.Tailscale.Online {
+	configuresSSH := profile.configuresSSH()
+	installsSSH := profile.SSH.Enabled && profile.HasComponent(components.OpenSSH)
+	if (installsSSH || configuresSSH) && snapshot.Platform == PlatformWindows {
+		if profile.Advanced.WindowsSSHService != "" && !strings.EqualFold(profile.Advanced.WindowsSSHService, "sshd") {
+			plan.Blockers = append(plan.Blockers, "The Windows adapter only manages the SCM sshd service.")
+		}
+		if snapshot.SSHService.BindingError != "" {
+			plan.Blockers = append(plan.Blockers, snapshot.SSHService.BindingError)
+		}
+		if snapshot.SSHService.ListenerConflict {
+			plan.Blockers = append(plan.Blockers, "The requested SSH port has a TCP listener owned by a different process than the sshd service.")
+		}
+	}
+	if configuresSSH && snapshot.Platform == PlatformMacOS {
+		if profile.SSH.Port != 22 {
+			plan.Blockers = append(plan.Blockers, "The macOS Remote Login adapter requires the stock launchd TCP port 22.")
+		}
+		if profile.SSH.PasswordAuthentication {
+			plan.Blockers = append(plan.Blockers, "The managed macOS Remote Login policy requires key-only SSH.")
+		}
+	}
+	if configuresSSH && snapshot.SSHPolicyError != "" {
+		plan.Blockers = append(plan.Blockers, snapshot.SSHPolicyError)
+	}
+	if configuresSSH && profile.firewallPolicy() != FirewallStrict && profile.SSH.PasswordAuthentication {
+		plan.Blockers = append(plan.Blockers, "The selected firewall policy requires key-only SSH.")
+	}
+	if len(plan.Blockers) > 0 {
+		return plan
+	}
+	if profile.Transport.Mode == "tailnet" && snapshot.Tailscale.Online && !expectedTailnetMatches(profile.Transport.ExpectedTailnet, snapshot.Tailscale) {
+		plan.Blockers = append(plan.Blockers, "This device is already on a different Tailnet; SSH setup will not switch its existing membership.")
+		return plan
+	}
+	tailscaleSelected := profile.HasComponent(components.Tailscale)
+	if profile.Transport.Mode == "tailnet" && !snapshot.Tailscale.Online && (tailscaleSelected || configuresSSH) {
 		transportReadyAfterApply := false
-		if !snapshot.Tailscale.Installed && profile.Transport.Install {
+		installTransport := profile.Transport.Install && tailscaleSelected
+		if !snapshot.Tailscale.Installed && installTransport {
 			action := installTailscaleAction(profile, snapshot)
 			if len(action.Command) == 0 {
 				plan.Blockers = append(plan.Blockers, action.Reason)
@@ -67,51 +117,51 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 		switch {
 		case len(plan.Blockers) > 0:
 			// The blocker above already explains why no transport action was planned.
-		case strings.TrimSpace(profile.Transport.AuthKey) != "" && (snapshot.Tailscale.Installed || profile.Transport.Install):
+		case tailscaleSelected && strings.TrimSpace(profile.Transport.AuthKey) != "" && (snapshot.Tailscale.Installed || installTransport):
 			plan.Actions = append(plan.Actions, authenticateTailscaleAction(snapshot))
 			plan.Warnings = append(plan.Warnings, "The profile carries a Tailscale auth key. It is used only during Apply and never appears in the plan, journal, or reports.")
 			transportReadyAfterApply = true
-		case !snapshot.Tailscale.Installed && profile.Transport.Install:
+		case !snapshot.Tailscale.Installed && installTransport:
 			plan.Warnings = append(plan.Warnings, "This is a phased setup. After Tailscale is installed, sign in and run Check again; SSH and firewall changes are intentionally deferred.")
-		default:
+		case configuresSSH:
 			plan.Blockers = append(plan.Blockers, "Tailnet exposure is selected, but Tailscale is not online. Install/sign in to Tailscale, then run Check again.")
 		}
-		if !transportReadyAfterApply {
-			plan.NoChanges = len(plan.Actions) == 0 && len(plan.Blockers) == 0
+		if !transportReadyAfterApply && (configuresSSH || len(plan.Blockers) > 0) {
 			return plan
 		}
 	}
-	if !snapshot.SSHClient.Installed || !snapshot.SSHServer.Installed ||
-		(snapshot.Platform == PlatformWindows && snapshot.SSHServer.BinaryExists != nil && !*snapshot.SSHServer.BinaryExists) {
-		if profile.Download.Strategy != "official" && profile.Download.Strategy != "package-manager" {
-			plan.Blockers = append(plan.Blockers, "OpenSSH installation supports only the configured system package manager; offline/mirror/proxy/cache strategies are unsupported. No online fallback will be attempted.")
+	if (installsSSH || configuresSSH) && (!snapshot.SSHClient.Installed || !snapshot.SSHServer.Installed ||
+		(snapshot.Platform == PlatformWindows && snapshot.SSHServer.BinaryExists != nil && !*snapshot.SSHServer.BinaryExists)) {
+		if !installsSSH {
+			plan.Blockers = append(plan.Blockers, "OpenSSH is missing or broken, but installation of the OpenSSH component is disabled.")
 			return plan
 		}
+		action := installSSHAction(profile, snapshot)
 		if snapshot.SSHServer.Installed && snapshot.SSHServer.BinaryExists != nil && !*snapshot.SSHServer.BinaryExists {
-			plan.Actions = append(plan.Actions, repairSSHInstallAction(profile, snapshot))
-		} else {
-			plan.Actions = append(plan.Actions, installSSHAction(profile, snapshot))
+			action = repairSSHInstallAction(profile, snapshot)
 		}
+		if len(action.Command) == 0 {
+			plan.Blockers = append(plan.Blockers, action.Reason)
+			return plan
+		}
+		plan.Actions = append(plan.Actions, action)
 		plan.Warnings = append(plan.Warnings, "Phased setup: restore OpenSSH first, then Check and review a new plan before authentication/firewall changes. The package manager may start its default service.")
 		return plan
 	}
-	if snapshot.SSHPolicyError != "" {
-		plan.Blockers = append(plan.Blockers, snapshot.SSHPolicyError)
+	if !configuresSSH {
+		plan.Warnings = append(plan.Warnings, "SSH hardening is not selected; SSH access, authorization and firewall were left unchanged.")
 		return plan
 	}
 	if snapshot.SSHPolicyNotInitialized {
-		plan.Warnings = append(plan.Warnings, "The target has no SSH policy file yet (a fresh Windows OpenSSH install creates it on first service start). Apply writes the packaged sshd_config_default template with the managed block instead of guessing existing policy.")
+		plan.Warnings = append(plan.Warnings, "The target has no SSH policy file yet. Apply will use the inspected default template shipped with the registered sshd.")
 	}
-	if len(snapshot.Firewall.ThirdPartyBroadRules) > 0 {
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("The installed third-party transport added broad inbound rules (%s) that admit every port from their firewall profiles. SSH Launchpad scopes only its own rule (%s); review or narrow those rules where the matching profile is untrusted.", strings.Join(uniqueStrings(snapshot.Firewall.ThirdPartyBroadRules), ", "), strings.Join(exposureScopes(profile, snapshot), ", ")))
+	if snapshot.Platform == PlatformWindows && profile.SSH.AdminAccessMode == AdminShared {
+		plan.Warnings = append(plan.Warnings, "Shared administrator keys requested: a key in administrators_authorized_keys can authenticate as multiple Windows administrator accounts.")
 	}
 	configDrift := snapshot.SSHPort != profile.SSH.Port || snapshot.SSHPort == 0 || len(snapshot.SSHPorts) > 1 ||
-		!snapshot.SSHConfigValid || !snapshot.SSHAuthenticationChecked ||
+		!snapshot.SSHConfigValid || !snapshot.SSHAuthenticationChecked || snapshot.SSHAdminScopeDrift ||
 		snapshot.SSHPasswordAuthentication != profile.SSH.PasswordAuthentication ||
 		snapshot.SSHKbdInteractiveAuthentication || !snapshot.SSHPubkeyAuthentication
-	if configDrift {
-		plan.Actions = append(plan.Actions, configureSSHAction(profile, snapshot))
-	}
 	if !profile.SSH.PasswordAuthentication && len(profile.SSH.PublicKeys) == 0 {
 		switch {
 		case !snapshot.AuthorizedKeysChecked:
@@ -120,39 +170,22 @@ func (Planner) Build(profile Profile, snapshot Snapshot) (plan Plan) {
 			plan.Blockers = append(plan.Blockers, "Password authentication is disabled and no usable public key exists. Declare at least one controller public key before Apply.")
 		}
 	}
+	keysDrift := len(profile.SSH.PublicKeys) > 0 && snapshot.AuthorizedKeysChecked && !snapshot.AuthorizedKeysMatch
 	if len(profile.SSH.PublicKeys) > 0 && !snapshot.AuthorizedKeysChecked {
 		plan.Blockers = append(plan.Blockers, "The target authorized_keys file could not be verified. Fix its permissions or run Check with sufficient access before applying.")
-	} else if len(profile.SSH.PublicKeys) > 0 && !snapshot.AuthorizedKeysMatch {
+	}
+	// Populate the new key path before reloading sshd with an authorization
+	// scope change. Rollback in reverse restores the old scope first.
+	if keysDrift && snapshot.SSHAdminScopeDrift {
 		plan.Actions = append(plan.Actions, configureKeysAction(profile, snapshot))
 	}
-	if profile.Exposure.Mode != "none" && !firewallMatches(snapshot.Firewall, profile, snapshot) {
-		scopes := exposureScopes(profile, snapshot)
-		switch {
-		case !snapshot.Firewall.Checked:
-			plan.Blockers = append(plan.Blockers, "The firewall state could not be verified. Apply is blocked until Check can read the complete port-and-scope rule set.")
-		case !snapshot.Firewall.Enabled:
-			plan.Blockers = append(plan.Blockers, "The detected firewall provider is not active on every relevant profile. Enable it before exposing SSH.")
-		case !supportedFirewallProvider(snapshot.Platform, snapshot.Firewall.Provider):
-			plan.Blockers = append(plan.Blockers, "No supported firewall provider is available for this target; SSH exposure cannot be verified safely.")
-		case len(snapshot.Firewall.UnresolvedBroadRules) > 0:
-			plan.Blockers = append(plan.Blockers, "Broad inbound firewall rules that cover multiple ports also expose SSH. Review them manually before Apply: "+strings.Join(snapshot.Firewall.UnresolvedBroadRules, ", "))
-		case len(snapshot.Firewall.PortRangeRules) > 0:
-			plan.Blockers = append(plan.Blockers, "Existing inbound firewall rules cover a range of ports that includes SSH. Replace or narrow them before Apply: "+strings.Join(snapshot.Firewall.PortRangeRules, ", "))
-		case snapshot.Firewall.BroadExposure && !(snapshot.Platform == PlatformWindows && len(snapshot.Firewall.ConflictingRules) > 0):
-			plan.Blockers = append(plan.Blockers, "An existing broad inbound rule exposes the SSH port and cannot be safely remediated automatically. Restrict or remove it before Apply.")
-		case hasUnexpectedFirewallScopes(snapshot.Firewall, scopes, snapshot.Platform == PlatformWindows && len(snapshot.Firewall.ConflictingRules) > 0):
-			plan.Blockers = append(plan.Blockers, "Existing inbound rules expose the SSH port to source networks outside the requested scope. Review and remove those rules before Apply.")
-		case len(scopes) == 0:
-			plan.Blockers = append(plan.Blockers, "No safe source network could be detected for the requested exposure mode. Choose explicit CIDRs or connect the target to the intended network.")
-		default:
-			action := configureFirewallAction(profile, snapshot, scopes)
-			if len(action.Command) == 0 {
-				plan.Blockers = append(plan.Blockers, action.Reason)
-			} else {
-				plan.Actions = append(plan.Actions, action)
-			}
-		}
+	if configDrift {
+		plan.Actions = append(plan.Actions, configureSSHAction(profile, snapshot))
 	}
+	if keysDrift && !snapshot.SSHAdminScopeDrift {
+		plan.Actions = append(plan.Actions, configureKeysAction(profile, snapshot))
+	}
+	planFirewall(&plan, profile, snapshot)
 	if !snapshot.SSHService.Running || snapshot.SSHService.StartPolicy == "disabled" {
 		plan.Actions = append(plan.Actions, enableSSHAction(profile, snapshot))
 	}
@@ -192,7 +225,7 @@ func baseAction(id, operation, layer string, risk Risk, summary, reason string) 
 }
 
 func firewallMatches(state FirewallState, profile Profile, snapshot Snapshot) bool {
-	if !state.Checked || !state.Enabled || !supportedFirewallProvider(snapshot.Platform, state.Provider) || state.BroadExposure || len(state.UnresolvedBroadRules) > 0 || len(state.PortRangeRules) > 0 || len(state.StaleManagedRules) > 0 || !containsInt(state.Ports, profile.SSH.Port) {
+	if !state.Checked || !state.Enabled || state.ManagedConflict || !supportedFirewallProvider(snapshot.Platform, state.Provider) || state.BroadExposure || len(state.UnresolvedBroadRules) > 0 || len(state.PortRangeRules) > 0 || len(state.StaleManagedRules) > 0 || !containsInt(state.Ports, profile.SSH.Port) {
 		return false
 	}
 	desired := firewallScopeSet(exposureScopes(profile, snapshot))
@@ -224,7 +257,15 @@ func uniqueStrings(values []string) []string {
 func hasUnexpectedFirewallScopes(state FirewallState, desiredScopes []string, ignoreRemediableBroad bool) bool {
 	desired := firewallScopeSet(desiredScopes)
 	managed := firewallScopeSet(state.ManagedScopes)
-	for scope := range firewallScopeSet(state.Scopes) {
+	foreign := state.ForeignScopes
+	if foreign == nil {
+		foreign = state.Scopes
+	} else {
+		// ActiveStore records foreign rules separately even when they share
+		// an address range with a rule owned by Launchpad.
+		managed = nil
+	}
+	for scope := range firewallScopeSet(foreign) {
 		if ignoreRemediableBroad && broadFirewallScope(scope) {
 			continue
 		}

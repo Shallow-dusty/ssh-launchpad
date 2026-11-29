@@ -30,7 +30,18 @@ func RedactReport(report Report) Report {
 	if json.Unmarshal(clean, &redacted) != nil {
 		return report
 	}
+	redacted.Connection = nil
+	redacted.SessionTransport = nil
+	redacted.ManifestPath = ""
+	if redacted.Plan != nil {
+		redacted.Plan.Session = nil
+	}
 	if redacted.Snapshot != nil {
+		redacted.Snapshot.HostKeys = nil
+		redacted.Snapshot.Firewall.Inventory = nil
+		redacted.Snapshot.Tailscale.NodeID = ""
+		redacted.Snapshot.Tailscale.Tailnet = ""
+		redacted.Snapshot.Tailscale.MagicDNSSuffix = ""
 		redacted.Snapshot.Hostname = "<redacted-host>"
 		if redacted.Snapshot.TargetUser != "" {
 			redacted.Snapshot.TargetUser = "<redacted-user>"
@@ -41,8 +52,10 @@ func RedactReport(report Report) Report {
 	}
 	if redacted.Plan != nil {
 		for index := range redacted.Plan.Actions {
-			if redacted.Plan.Actions[index].Operation == "configure_keys" {
-				redacted.Plan.Actions[index].Command = []string{"<redacted-key-install-command>"}
+			switch redacted.Plan.Actions[index].Operation {
+			case "configure_keys", "configure_sshd":
+				redacted.Plan.Actions[index].Command = []string{"<redacted-ssh-configuration-command>"}
+				redacted.Plan.Actions[index].RollbackCommand = nil
 			}
 		}
 	}
@@ -75,6 +88,9 @@ func redactValue(value any) any {
 		return value
 	}
 }
+
+// RedactDiagnosticText filters free-form telemetry text before queuing it.
+func RedactDiagnosticText(text string) string { return redactText(text) }
 
 // redactText strips credential material, device identity, and public-key
 // comments from free-form text such as captured command output.

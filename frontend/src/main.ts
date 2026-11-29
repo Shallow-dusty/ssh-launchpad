@@ -9,6 +9,7 @@ import { createFeedback } from "./feedback";
 import { createWizard } from "./wizard";
 import { createTransfers } from "./transfers";
 import { createAdvanced } from "./advanced";
+import { createAccess, renderAccess } from "./access";
 import { renderAdvanced, renderHome, renderWizard, simpleEvent } from "./views";
 
 const backend = createBackend();
@@ -24,6 +25,7 @@ const {
   bindPublicKeyInput, startWizard, onCheckContinue, runPlanStage, setNetworkMode,
   runCheck, openInstallDialog, beginSafeInstall, runVerify, rollbackLast, goHome
 } = wizard;
+const access = createAccess(context, goHome);
 const {
   importPublicKey, generatePublicKey, exportPairing, importProfile, exportProfile,
   importPersonalCard, exportPersonalCard, importProfileFromBrowser,
@@ -48,6 +50,7 @@ async function initialise(): Promise<void> {
       state.profile.labels = { ...state.profile.labels, experience: "guided" };
     }
     state.detectedKeys = await backend.discoverPublicKeys() ?? [];
+    state.componentIDs = await backend.componentDefaults();
   } catch (error) {
     state.toast = friendlyError(error);
   }
@@ -122,7 +125,11 @@ function escapeHtmlText(value: string): string {
 }
 
 function bindGlobalEvents(): void {
-  document.querySelector("#brand-home")?.addEventListener("click", goHome);
+  document.querySelector("#brand-home")?.addEventListener("click", () => {
+    if (state.busy) return;
+    document.querySelector<HTMLButtonElement>("#access-back")?.click();
+    if (state.view !== "home") goHome();
+  });
   const switchLanguage = (language: Language) => {
     if (language === state.language) return;
     state.language = language;
@@ -164,6 +171,10 @@ function renderPage(): void {
   if (state.view === "home") view.innerHTML = renderHome(state, t);
   if (state.view === "wizard") view.innerHTML = renderWizard(state, t);
   if (state.view === "advanced") view.innerHTML = renderAdvanced(state, t);
+  if (state.view === "access") {
+    view.innerHTML = renderAccess(state, t);
+    access.bind();
+  }
   bindPageEvents();
   const heading = view.querySelector<HTMLElement>("h1");
   heading?.setAttribute("tabindex", "-1");
@@ -177,6 +188,7 @@ function renderPage(): void {
 }
 
 function bindPageEvents(): void {
+  document.querySelector("#access-start")?.addEventListener("click", access.start);
   document.querySelector("#hero-start")?.addEventListener("click", () => startWizard("setup"));
   document.querySelector("#repair-link")?.addEventListener("click", () => startWizard("repair"));
   document.querySelector("#card-import-link")?.addEventListener("click", () => void importPersonalCard());

@@ -39,91 +39,49 @@ func (SystemProbe) Check(ctx context.Context, profile Profile) (Snapshot, error)
 		SessionTransport: detectSessionTransport(),
 		PlatformDetails:  map[string]any{},
 	}
-	s.TargetUser, s.TargetUserIsAdmin = targetUserIdentity()
+	if platform != PlatformWindows {
+		s.TargetUser, s.TargetUserIsAdmin = targetUserIdentity()
+	}
 	s.IsAdministrator = detectAdministrator(ctx, platform)
 	s.PackageManager = detectPackageManager()
 	s.SSHClient = probeCapability(ctx, "ssh", "-V")
 
 	probeCtx, cancelProbe := context.WithTimeout(ctx, probeOverallBudget)
 	defer cancelProbe()
-	var probeMu sync.Mutex
-	addProbeError := func(format string, args ...any) {
-		probeMu.Lock()
-		defer probeMu.Unlock()
-		s.ProbeErrors = append(s.ProbeErrors, fmt.Sprintf(format, args...))
-	}
-
+	// The SSH group owns its snapshot until the join. Other probes write
+	// separate values because the SSH policy helpers copy the snapshot.
+	var network NetworkState
+	var tailscale TransportState
+	var firewall FirewallState
+	var firewallErr error
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.SSHServer, s.SSHService, s.SSHPort = probeSSHServer(probeCtx, platform, profile)
-		s.SSHConfigValid = probeSSHConfig(probeCtx, platform, s.SSHServer)
-		effective := probeSSHEffectiveConfig(probeCtx, platform, s.SSHServer)
-		s.SSHPorts = effective.Ports
-		if s.SSHServer.Installed && (s.SSHServer.BinaryExists == nil || *s.SSHServer.BinaryExists) {
-			if err := inspectSSHPolicy(sshConfigPath(platform), platform); err != nil {
-				if errors.Is(err, errSSHPolicyNotInitialized) {
-					s.SSHPolicyNotInitialized = true
-					// Apply writes the packaged sshd_config_default template, so the key
-					// path is the stock one (machine-wide administrators_authorized_keys
-					// for administrators, per-user otherwise). It is known before the file
-					// exists; the key action creates it.
-					if keyPath, pathErr := authorizedKeysPath(s); pathErr == nil {
-						s.SSHAuthorizedKeysFileChecked = true
-						s.SSHAuthorizedKeysFile = keyPath
-					}
-				} else {
-					s.SSHPolicyError = err.Error()
-				}
-				effective.Checked = false
-			}
-		}
-		if effective.Checked {
-			// sshd -T parsed the complete effective configuration successfully. It
-			// is a sufficient syntax check when an unprivileged probe cannot read
-			// host private keys required by sshd -t.
-			s.SSHConfigValid = true
-			if path, err := resolveEffectiveAuthorizedKeysPath(effective.AuthorizedKeysFile, s); err == nil {
-				s.SSHAuthorizedKeysFileChecked = true
-				s.SSHAuthorizedKeysFile = path
-			} else if platform == PlatformWindows && s.TargetUserIsAdmin && hasStockAdminMatch(sshConfigPath(platform)) && isAdminDefaultAuthorizedKeysPath(effective.AuthorizedKeysFile, s) {
-				// Win32-OpenSSH serves members of the Administrators group from
-				// the machine-wide administrators_authorized_keys file whenever
-				// the effective AuthorizedKeysFile is the default per-user path,
-				// even though sshd -T still prints that per-user default. Model
-				// that redirection so stock Windows hosts stay verifiable.
-				s.SSHAuthorizedKeysFileChecked = true
-				s.SSHAuthorizedKeysFile = filepath.Join(programDataDir(), "ssh", "administrators_authorized_keys")
-			}
-		}
-		s.SSHAuthenticationChecked = effective.Checked
-		s.SSHPasswordAuthentication = effective.PasswordAuthentication
-		s.SSHKbdInteractiveAuthentication = effective.KbdInteractiveAuthentication
-		s.SSHPubkeyAuthentication = effective.PubkeyAuthentication
+		inspectProbedSSH(probeCtx, &s, profile)
 	}()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.Network = probeNetwork(probeCtx)
+		network = probeNetwork(probeCtx)
 	}()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.Tailscale = probeTailscale(probeCtx)
+		tailscale = probeTailscale(probeCtx)
 	}()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		firewall, err := probeFirewall(probeCtx, platform, profile.SSH.Port)
-		s.Firewall = firewall
-		if err != nil {
-			addProbeError("firewall: %v", err)
-		}
+		firewall, firewallErr = probeFirewall(probeCtx, platform, profile.SSH.Port, profile.firewallPolicy())
 	}()
 	wg.Wait()
+	s.Network, s.Tailscale, s.Firewall = network, tailscale, firewall
+	if firewallErr != nil {
+		s.ProbeErrors = append(s.ProbeErrors, fmt.Sprintf("firewall: %v", firewallErr))
+	}
 	if ctx.Err() == nil && probeCtx.Err() != nil {
-		addProbeError("overall: %v; helper commands may be suspended by antivirus or security software", probeCtx.Err())
+		s.ProbeErrors = append(s.ProbeErrors, fmt.Sprintf("overall: %v; helper commands may be suspended by antivirus or security software", probeCtx.Err()))
 	}
 	s.AuthorizedKeysChecked, s.AuthorizedKeysMatch, s.AuthorizedKeysCount = probeAuthorizedKeys(s, profile)
 	if platform == PlatformWSL {
@@ -137,6 +95,101 @@ func (SystemProbe) Check(ctx context.Context, profile Profile) (Snapshot, error)
 		s.Warnings = append(s.Warnings, "Tailnet exposure is requested but Tailscale is not currently online.")
 	}
 	return s, nil
+}
+
+func inspectProbedSSH(ctx context.Context, s *Snapshot, profile Profile) {
+	s.SSHServer, s.SSHService, s.SSHPort = probeSSHServer(ctx, s.Platform, profile)
+	if s.Platform == PlatformWindows {
+		target, err := resolveWindowsTarget(ctx)
+		if err != nil {
+			s.SSHPolicyError = err.Error()
+			return
+		}
+		s.windowsTarget = target
+		s.TargetUser, s.TargetUserIsAdmin = target.Name, target.Admin
+		if !s.SSHClient.Installed && s.SSHServer.Path != "" && s.SSHService.BindingError == "" {
+			path := filepath.Join(filepath.Dir(s.SSHServer.Path), "ssh.exe")
+			// An MSI can install both programs before the parent PATH is refreshed.
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				s.SSHClient = Capability{Installed: true, Path: path}
+			}
+		}
+	}
+	if !s.SSHServer.Installed || s.SSHService.BindingError != "" ||
+		(s.SSHServer.BinaryExists != nil && !*s.SSHServer.BinaryExists) {
+		return
+	}
+	config := sshConfigPath(s.Platform)
+	if s.Platform == PlatformWindows {
+		config = s.SSHService.ConfigPath
+	}
+	evidence, err := readSSHPolicyEvidence(config, s.Platform)
+	if errors.Is(err, errSSHPolicyNotInitialized) {
+		s.SSHPolicyNotInitialized = true
+		evidence, err = readSSHPolicyEvidence(filepath.Join(filepath.Dir(s.SSHServer.Path), "sshd_config_default"), s.Platform)
+	}
+	if err != nil {
+		s.SSHPolicyError = err.Error()
+		return
+	}
+	s.windowsStockAdminMatch = evidence.windowsStockAdmin
+	s.windowsManagedAdminTarget = evidence.windowsAdminTarget
+	if s.Platform == PlatformWindows {
+		if err := selectWindowsKeyPolicy(s, profile); err != nil {
+			s.SSHPolicyError = err.Error()
+			return
+		}
+	}
+	if s.SSHPolicyNotInitialized {
+		// The packaged template is inspectable even if host keys and the
+		// live config do not yet exist. Only the projected key path is known.
+		s.SSHAuthorizedKeysFileChecked = s.SSHAuthorizedKeysFile != ""
+		return
+	}
+	s.SSHConfigValid = probeSSHConfig(ctx, *s)
+	effective := probeSSHEffectiveConfig(ctx, *s)
+	s.SSHPorts = effective.Ports
+	if effective.Checked {
+		// -T parsed the effective policy, including the supported per-user
+		// Match on Windows. For a planned scope transition, only inspect keys
+		// in the destination path, never count keys from the path being left.
+		s.SSHConfigValid = true
+		if s.SSHAdminScopeDrift {
+			s.SSHAuthorizedKeysFileChecked = true
+		} else if path, err := resolveEffectiveAuthorizedKeysPath(effective.AuthorizedKeysFile, *s); err == nil {
+			s.SSHAuthorizedKeysFileChecked = true
+			s.SSHAuthorizedKeysFile = path
+		} else {
+			s.SSHPolicyError = err.Error()
+		}
+		s.HostKeys = readHostKeys(effective.HostKeyPaths, s.Platform)
+	}
+	s.SSHAuthenticationChecked = effective.Checked
+	s.SSHPasswordAuthentication = effective.PasswordAuthentication
+	s.SSHKbdInteractiveAuthentication = effective.KbdInteractiveAuthentication
+	s.SSHPubkeyAuthentication = effective.PubkeyAuthentication
+}
+
+func selectWindowsKeyPolicy(s *Snapshot, profile Profile) error {
+	if s.windowsManagedAdminTarget != "" && s.windowsManagedAdminTarget != s.TargetUser {
+		return errors.New("OpenSSH has a managed key policy for another local user; end that session or roll back before repurposing it")
+	}
+	if profile.SSH.AdminAccessMode == AdminShared && s.TargetUserIsAdmin {
+		if !s.windowsStockAdminMatch {
+			return errors.New("administrators-shared requires the stock Windows Administrators Match block")
+		}
+		s.SSHAuthorizedKeysFile = filepath.Join(programDataDir(), "ssh", "administrators_authorized_keys")
+		s.SSHAdminScopeDrift = s.windowsManagedAdminTarget != ""
+		return nil
+	}
+	s.SSHAuthorizedKeysFile = ""
+	path, err := authorizedKeysPath(*s)
+	if err != nil {
+		return err
+	}
+	s.SSHAuthorizedKeysFile = path
+	s.SSHAdminScopeDrift = s.TargetUserIsAdmin && s.windowsStockAdminMatch && s.windowsManagedAdminTarget == ""
+	return nil
 }
 
 func detectPlatform() Platform {
@@ -181,9 +234,34 @@ func probeCapability(ctx context.Context, name string, args ...string) Capabilit
 	return Capability{Installed: true, Path: path, Version: strings.TrimSpace(string(out))}
 }
 
+func tailscaleExecutable(platform Platform) string {
+	if platform != PlatformWindows {
+		if path, err := exec.LookPath("tailscale"); err == nil {
+			return path
+		}
+	}
+	var candidates []string
+	switch platform {
+	case PlatformMacOS:
+		candidates = []string{"/Applications/Tailscale.app/Contents/MacOS/Tailscale"}
+	case PlatformWindows:
+		if root := nativeWindowsProgramFiles(); root != "" {
+			for _, subdir := range []string{"Tailscale", "Tailscale IPN"} {
+				candidates = append(candidates, filepath.Join(root, subdir, "tailscale.exe"))
+			}
+		}
+	}
+	for _, path := range candidates {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return "tailscale"
+}
+
 func probeTailscale(ctx context.Context) TransportState {
-	path, err := exec.LookPath("tailscale")
-	if err != nil {
+	path := tailscaleExecutable(detectPlatform())
+	if path == "tailscale" {
 		return TransportState{}
 	}
 	out, err := runCommand(ctx, 8*time.Second, path, "status", "--json")
@@ -191,11 +269,16 @@ func probeTailscale(ctx context.Context) TransportState {
 		return TransportState{Installed: true, State: strings.TrimSpace(string(out))}
 	}
 	var raw struct {
-		BackendState string   `json:"BackendState"`
-		TailscaleIPs []string `json:"TailscaleIPs"`
-		Self         struct {
-			Online bool `json:"Online"`
-		} `json:"Self"`
+		BackendState   string   `json:"BackendState"`
+		TailscaleIPs   []string `json:"TailscaleIPs"`
+		CurrentTailnet struct {
+			Name           string
+			MagicDNSSuffix string
+		}
+		Self struct {
+			Online bool
+			ID     string
+		}
 	}
 	if json.Unmarshal(out, &raw) != nil {
 		return TransportState{Installed: true, State: "unknown"}
@@ -204,7 +287,8 @@ func probeTailscale(ctx context.Context) TransportState {
 	if len(raw.TailscaleIPs) > 0 {
 		ip = raw.TailscaleIPs[0]
 	}
-	return TransportState{Installed: true, Online: raw.Self.Online || raw.BackendState == "Running", IP: ip, State: raw.BackendState}
+	return TransportState{Installed: true, Online: raw.BackendState == "Running", IP: ip, State: raw.BackendState,
+		NodeID: raw.Self.ID, Tailnet: raw.CurrentTailnet.Name, MagicDNSSuffix: raw.CurrentTailnet.MagicDNSSuffix}
 }
 
 func probeNetwork(ctx context.Context) NetworkState {

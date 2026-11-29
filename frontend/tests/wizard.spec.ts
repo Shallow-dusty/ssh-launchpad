@@ -88,7 +88,7 @@ test("language switch persists and avoids mixed default navigation", async ({ pa
 });
 
 test("advanced mode imports a profile and preserves safe defaults", async ({ page }) => {
-  await page.getByRole("button", { name: "高级选项" }).click();
+  await page.getByRole("button", { name: "自定义配置（高级向导）" }).click();
   const profile = JSON.stringify({
     schemaVersion: 1,
     name: "import-test",
@@ -112,7 +112,7 @@ test("advanced mode imports a profile and preserves safe defaults", async ({ pag
 });
 
 test("personal card exports public settings and an optional Tailscale auth key", async ({ page }) => {
-  await page.getByRole("button", { name: "高级选项" }).click();
+  await page.getByRole("button", { name: "自定义配置（高级向导）" }).click();
   await page.getByLabel("名称").fill("实验电脑");
   await page.getByLabel("控制电脑", { exact: true }).fill("主控制电脑");
   await page.getByLabel("备注").fill("用于多设备实验");
@@ -138,7 +138,7 @@ test("personal card exports public settings and an optional Tailscale auth key",
 });
 
 test("browser profile export preserves settings but omits a Tailscale auth key", async ({ page }) => {
-  await page.getByRole("button", { name: "高级选项" }).click();
+  await page.getByRole("button", { name: "自定义配置（高级向导）" }).click();
   await page.getByLabel("Tailscale 授权码（可选）").fill(tailscaleAuthKey);
   await page.getByLabel("远程连接端口").fill("2222");
 

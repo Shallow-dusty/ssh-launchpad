@@ -20,9 +20,12 @@ func TestGenerateActualBridgeIsDeterministicAndComplete(t *testing.T) {
 	for _, expected := range []string{
 		"export interface DesktopBridge", "Run(request: WireDesktopRequest): Promise<WireReport>",
 		"ValidatePublicKey(value: string): Promise<void>", "DismissElevatedJob(id: string): Promise<void>",
+		"ComponentDefaults(): Promise<WireDesktopComponentDefaults>", "RunAccessSession(request: WireDesktopJoinRequest): Promise<WireReport>",
+		"RevokeAccessSession(id: string, confirmed: boolean, logout: boolean): Promise<WireReport>",
 		"schemaVersion: number", "binaryExists?: boolean", "managedScopes?: Array<string>",
 		"thirdPartyBroadRules?: Array<string>", "sshPolicyNotInitialized?: boolean",
 		"publicKeys: Array<string> | null", "labels: Record<string, string> | null",
+		"components: Array<string> | null", "humanAction?: WireHumanAction", "\"macos_remote_login_tcc\"", "\"needs_human_action\"",
 		"export type WireJobState", "\"rollback\"", "platform: WirePlatform",
 		"export const wireDefaultProfile", "\"preventSelfCut\": true", "\"mirrorBaseUrl\": \"\"", "satisfies WireProfile",
 	} {

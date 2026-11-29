@@ -108,10 +108,16 @@ func runElevatedHelper(args []string) int {
 	})
 	var report launchpad.Report
 	var applyErr error
-	if request.Operation == launchpad.StageRollback {
-		report, applyErr = engine.Executor.RollbackVerified(context.Background(), request.JournalPath, request.JournalDigest)
-	} else {
-		report, applyErr = engine.Apply(context.Background(), request.Profile, request.Options)
+	ctx := launchpad.WithWindowsTarget(context.Background(), request.WindowsTarget)
+	switch request.Operation {
+	case launchpad.StageRollback:
+		report, applyErr = engine.Executor.RollbackVerified(ctx, request.JournalPath, request.JournalDigest)
+	case launchpad.StageRevoke:
+		report, applyErr = engine.Executor.Revoke(ctx, request.SessionID, *request.Revoke)
+	case launchpad.StageJoin:
+		report, applyErr = engine.ApplySession(ctx, request.Profile, request.Options)
+	default:
+		report, applyErr = engine.Apply(ctx, request.Profile, request.Options)
 	}
 	response := elevationprotocol.Response{Report: report}
 	if applyErr != nil {

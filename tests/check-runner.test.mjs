@@ -22,7 +22,9 @@ test("quick/full/release retain local gates without publishing or installing", (
 test("native platform selection preserves Windows Pester and Unix syntax checks", () => {
   assert.deepEqual(commandsFor("scripts", "win32"), [["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/check-pester.ps1"]]);
   assert.equal(commandsFor("scripts", "linux")[1].at(-2), "TestGeneratedUnixCommandSyntaxAndShellCheck");
-  assert.ok(commandsFor("go", "win32").at(-1).includes("build/bin/ssh-launchpad.exe"));
+  assert.ok(commandsFor("go", "win32").some(argv => argv.includes("build/bin/ssh-launchpad.exe")));
+  assert.ok(commandsFor("go", "win32").some(argv => argv.includes("build/bin/ssh-launchpad-hub.exe")));
+  assert.deepEqual(commandsFor("hub-container"), [[process.execPath, "scripts/check-hub-container.mjs"]]);
 });
 
 test("a failed command stops later checks and is not converted into a pass", t => {
@@ -52,11 +54,13 @@ test("unknown selections fail before executing commands", () => {
 test("CI and release use the same gates and keep scanner pins in one implementation", () => {
   const ci = fs.readFileSync(".github/workflows/ci.yml", "utf8");
   const release = fs.readFileSync(".github/workflows/release.yml", "utf8");
+  assert.ok(ci.includes("node scripts/check.mjs release"));
+  for (const group of ["go", "ui", "docs", "scripts"]) assert.ok(release.includes(`node scripts/check.mjs ${group}`));
   for (const workflow of [ci, release]) {
-    for (const group of ["go", "ui", "docs", "scripts"]) assert.ok(workflow.includes(`node scripts/check.mjs ${group}`), `${group} not shared`);
     assert.doesNotMatch(workflow, /govulncheck@latest|Invoke-Pester -Path tests -CI/);
   }
   assert.ok(ci.includes("node scripts/check.mjs vuln"));
+  assert.ok(ci.includes("node scripts/check.mjs hub-container"));
   assert.ok(release.includes("node scripts/check.mjs security"));
   assert.ok(release.includes("node scripts/check.mjs race"));
 });

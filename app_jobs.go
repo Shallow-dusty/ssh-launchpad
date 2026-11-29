@@ -74,6 +74,11 @@ func (a *App) BeginElevatedApply(request DesktopRequest) (ElevatedJob, error) {
 			record.eventsPath,
 			"",
 		)
+		elevatedRequest.WindowsTarget, err = launchpad.CurrentWindowsTarget()
+		if err != nil {
+			a.DismissElevatedJob(id)
+			return ElevatedJob{}, err
+		}
 		digest, err := elevationprotocol.WriteRequest(requestPath, elevatedRequest)
 		if err != nil {
 			a.DismissElevatedJob(id)

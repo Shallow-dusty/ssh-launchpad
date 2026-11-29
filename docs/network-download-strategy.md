@@ -14,10 +14,10 @@ repository or a deliberately supplied offline installer. SSH Launchpad does not
 pipe network content into a shell. Mirror/proxy/cache selection for downloading
 SSH Launchpad itself belongs to the bootstrap scripts' command-line options;
 they do not consume a profile's `download` fields. Those profile fields are
-reserved for dependency adapters. Currently these adapters support only the
-configured system package manager and, on Windows Tailscale, a pinned offline
-installer. Unsupported combinations fail in Plan instead of silently falling
-back to the network.
+reserved for dependency adapters. The [component catalog](components.md)
+adds trusted package-manager providers, official pinned Windows MSI and macOS
+PKG artifacts, and an explicit offline directory. Unsupported combinations
+fail in Plan rather than choosing an unverified download.
 
 ## Integrity and availability
 

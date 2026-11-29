@@ -20,7 +20,7 @@ export type {
   WireUpdateInfo as UpdateInfo
 } from "../../build/contracts/wire-types";
 
-export type Stage = Exclude<WireStage, "rollback">;
+export type Stage = Extract<WireStage, "check" | "plan" | "apply" | "verify">;
 
 // Go JSON may omit empty strings and encode nil slices/maps as null. Forms
 // operate on normalized values, so these refinements make that boundary explicit.

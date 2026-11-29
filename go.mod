@@ -1,6 +1,6 @@
 module github.com/Shallow-dusty/ssh-launchpad
 
-go 1.26.9
+go 1.26.11
 
 require (
 	github.com/wailsapp/wails/v2 v2.13.0

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,11 +25,21 @@ func elevateAndApply(profile launchpad.Profile, options launchpad.ApplyOptions, 
 	return executeElevatedRequest(profile, options, lang, false)
 }
 
-func invokeElevated(executable, requestPath, digest string) error {
+func sudoWithoutPrompt(ctx context.Context) bool {
+	return exec.CommandContext(ctx, "sudo", "-n", "true").Run() == nil
+}
+
+func invokeElevated(ctx context.Context, executable, requestPath, digest string, nonInteractive bool) error {
+	args := []string{executable, "__elevated-apply", "--request", requestPath, "--sha256", digest}
+	if nonInteractive {
+		args = append([]string{"-n"}, args...)
+	}
 	// #nosec G702 -- executable comes from os.Executable, requestPath is a
-	// freshly created protocol file, and every value is passed as a separate
-	// argv element rather than through a shell.
-	cmd := exec.Command("sudo", executable, "__elevated-apply", "--request", requestPath, "--sha256", digest)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	// freshly created protocol file, and values are passed as separate argv.
+	cmd := exec.CommandContext(ctx, "sudo", args...)
+	if !nonInteractive {
+		cmd.Stdin = os.Stdin
+	}
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	return cmd.Run()
 }

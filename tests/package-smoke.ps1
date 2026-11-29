@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)]
     [Alias('Path')]
     [string]$Directory,
-    [switch]$SkipSBOM
+    [switch]$SkipSBOM,
+    [switch]$Unified
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +28,16 @@ if ($releaseLayout) {
     }
     if (-not $SkipSBOM -and -not ($assets | Where-Object Name -EQ 'ssh-launchpad.spdx.json')) {
         throw 'Package smoke check failed: missing release asset ssh-launchpad.spdx.json'
+    }
+
+    if ($Unified) {
+        foreach ($pattern in @('SSH-Launchpad_*_Windows_ARM64_Portable.zip', 'SSH-Launchpad_*_Linux_ARM64_Portable.tar.gz',
+            'SSH-Launchpad_*_macOS_x64_Portable.tar.gz', 'ssh-launchpad-hub_*_linux_amd64', 'ssh-launchpad-hub_*_linux_arm64',
+            'install.sh', 'install.ps1', 'ssh-launchpad.rb', 'ssh-launchpad.json', 'SHA256SUMS')) {
+            if (-not ($assets | Where-Object Name -Like $pattern)) { throw "Unified release is missing $pattern" }
+        }
+        $canonical = Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS') -Raw
+        if ($canonical -cne (Get-Content -LiteralPath (Join-Path $root 'checksums.txt') -Raw)) { throw 'Checksum aliases disagree' }
     }
 
     $windowsPortable = $assets | Where-Object Name -Like 'SSH-Launchpad_*_Windows_x64_Portable.zip' | Select-Object -First 1
@@ -123,7 +134,7 @@ if ($releaseLayout) {
     }
 
     $manifest = Get-Content -LiteralPath (Join-Path $root 'checksums.txt')
-    foreach ($asset in $assets | Where-Object Name -NotLike 'checksums.txt') {
+    foreach ($asset in $assets | Where-Object { $_.Name -notin @('checksums.txt','SHA256SUMS') }) {
         $line = $manifest | Where-Object { $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($asset.Name) + '$') }
         if (-not $line) { throw "Package smoke check failed: no checksum for $($asset.Name)" }
         $expected = (($line | Select-Object -First 1) -split '\s+')[0]

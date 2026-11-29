@@ -85,9 +85,17 @@ var zhMessages = map[string]string{
   ssh-launchpad apply --profile profile.yaml --yes --plan-digest <Plan 中的 digest>
   ssh-launchpad verify --profile profile.yaml
   ssh-launchpad rollback --journal <记录文件>
+  ssh-launchpad host create|wait|verify|close  协助方接入码与连接交付
+  ssh-launchpad join --ticket-stdin --yes     被助方确认接入
+  ssh-launchpad revoke --session <id> --yes   撤销指定会话
+  ssh-launchpad mcp                           启动 stdio MCP
   ssh-launchpad update                        只检查稳定版更新
+  ssh-launchpad components list --platform windows/amd64 --json
+  ssh-launchpad components cache --components openssh,tailscale --platform windows/amd64 --dir ./offline-cache
 
 语言与自动化：
+  --offline-dir <dir>      从已校验的离线组件缓存读取（Plan/Apply 使用相同路径）
+  --wait-human 5m          等待 macOS 系统设置授权
   --lang auto|zh-CN|en     自动/中文/English（也可用 SSH_LAUNCHPAD_LANG）
   --non-interactive        CI/脚本模式，绝不等待输入
   --json                   机器输出保持稳定英文 JSON 字段
@@ -175,9 +183,17 @@ Common commands:
   ssh-launchpad apply --profile profile.yaml --yes --plan-digest <digest from Plan>
   ssh-launchpad verify --profile profile.yaml
   ssh-launchpad rollback --journal <record>
+  ssh-launchpad host create|wait|verify|close  controller assist workflow
+  ssh-launchpad join --ticket-stdin --yes     confirm setup on the target
+  ssh-launchpad revoke --session <id> --yes   remove exactly one session
+  ssh-launchpad mcp                           start the stdio MCP server
   ssh-launchpad update                        check the stable channel only
+  ssh-launchpad components list --platform windows/amd64 --json
+  ssh-launchpad components cache --components openssh,tailscale --platform windows/amd64 --dir ./offline-cache
 
 Language and automation:
+  --offline-dir <dir>      use a verified component cache (same path for Plan and Apply)
+  --wait-human 5m          wait for macOS system settings approval
   --lang auto|zh-CN|en     auto/Chinese/English (or SSH_LAUNCHPAD_LANG)
   --non-interactive        never wait for input in CI/scripts
   --json                   stable English JSON field names

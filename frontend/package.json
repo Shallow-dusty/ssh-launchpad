@@ -1,7 +1,7 @@
 {
   "name": "ssh-launchpad-ui",
   "private": true,
-  "version": "0.2.6",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "go run ../scripts/internal/bridge-types -root .. && vite",
@@ -13,7 +13,7 @@
   "devDependencies": {
     "@playwright/test": "^1.55.0",
     "typescript": "^5.9.2",
-    "vite": "^7.0.0"
+    "vite": "^7.3.8"
   },
   "pnpm": {
     "overrides": {

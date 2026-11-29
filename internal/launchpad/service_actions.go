@@ -11,11 +11,10 @@ func enableSSHAction(profile Profile, snapshot Snapshot) Action {
 	a.Reversible = true
 	switch snapshot.Platform {
 	case PlatformWindows:
-		// A fresh capability install ships no sshd_config and no host keys; the
-		// official first-run bootstrap is starting sshd once. Generate the host
-		// keys explicitly (restricted ACLs) so Enable and Start cannot fail on a
-		// host whose policy file this run just created from the stock template.
-		a.Command = psCommand(`$ErrorActionPreference='Stop'; $d=Join-Path $env:ProgramData 'ssh'; if(-not (Test-Path -LiteralPath (Join-Path $d 'ssh_host_ed25519_key'))){ if(-not (Test-Path -LiteralPath $d)){New-Item -ItemType Directory -Force -Path $d | Out-Null}; & "$env:WINDIR\System32\OpenSSH\ssh-keygen.exe" -A; foreach($f in Get-ChildItem -Path (Join-Path $d 'ssh_host_*_key')){ $acl=New-Object System.Security.AccessControl.FileSecurity; $acl.SetAccessRuleProtection($true,$false); $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('NT AUTHORITY\SYSTEM','FullControl','Allow'))); $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Administrators','FullControl','Allow'))); Set-Acl -LiteralPath $f.FullName -AclObject $acl; & icacls.exe $f.FullName /setowner '*S-1-5-18' | Out-Null } }; Set-Service sshd -StartupType Automatic; if((Get-Service sshd).Status -ne 'Running'){Start-Service sshd}`)
+		prelude := "$ErrorActionPreference='Stop'; " + windowsSSHBindingGuard(snapshot.SSHService)
+		prepare := "$p=" + powershellLiteral(configuredSSHPolicyPath(snapshot)) + "; $sshd=" + windowsSSHExecutableLiteral(snapshot) + "; "
+		a.Command = psCommand(prelude + prepare + windowsHostKeyBootstrap +
+			`& $sshd -t -f $p; if($LASTEXITCODE -ne 0){throw 'sshd_config validation failed before enabling sshd'}; Set-Service sshd -StartupType Automatic; if((Get-Service sshd).Status -ne 'Running'){Start-Service sshd}`)
 		policy := snapshot.SSHService.StartPolicy
 		if strings.EqualFold(policy, "auto") || strings.EqualFold(policy, "automatic") {
 			policy = "Automatic"
@@ -28,7 +27,7 @@ func enableSSHAction(profile Profile, snapshot Snapshot) Action {
 		if snapshot.SSHService.Running {
 			verb = "Start-Service"
 		}
-		a.RollbackCommand = psCommand(fmt.Sprintf("$ErrorActionPreference='Stop'; Set-Service sshd -StartupType Manual; %s sshd; Set-Service sshd -StartupType %s", verb, policy))
+		a.RollbackCommand = psCommand(prelude + fmt.Sprintf("Set-Service sshd -StartupType Manual; %s sshd; Set-Service sshd -StartupType %s", verb, policy))
 	case PlatformMacOS:
 		a.Command = []string{"systemsetup", "-setremotelogin", "on"}
 		a.RollbackCommand = []string{"systemsetup", "-setremotelogin", map[bool]string{true: "on", false: "off"}[snapshot.SSHService.Running]}

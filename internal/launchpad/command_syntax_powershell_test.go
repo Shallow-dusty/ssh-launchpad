@@ -1,15 +1,21 @@
-//go:build windows
-
 package launchpad
 
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestGeneratedWindowsPowerShellParses(t *testing.T) {
+	parser := "powershell.exe" // The native Windows runner checks Windows PowerShell 5.1.
+	if runtime.GOOS != "windows" {
+		parser = "pwsh"
+		if _, err := exec.LookPath(parser); err != nil {
+			t.Skip("optional PowerShell parser missing; Windows CI runs the required 5.1 parser")
+		}
+	}
 	actions := generatedSyntaxTestActions(t, PlatformWindows)
 	profile := DefaultProfile()
 	profile.Transport.AuthKey = "tskey-auth-example''quoted"
@@ -17,7 +23,19 @@ func TestGeneratedWindowsPowerShellParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions = append(actions, Action{ID: "authenticate-tailscale-materialized", Command: materialized})
+	snapshot := healthySnapshot(PlatformWindows)
+	snapshot.TargetUser, snapshot.TargetUserIsAdmin, snapshot.windowsStockAdminMatch = "示例用户", true, true
+	snapshot.SSHServer.Path, snapshot.SSHService.ConfigPath = fixtureSSHD, fixtureWindowsConfig
+	snapshot.SSHService.PathName = `"` + fixtureSSHD + `"`
+	actions = append(actions,
+		Action{ID: "authenticate-tailscale-materialized", Command: materialized},
+		configureSSHAction(profile, snapshot),
+		Action{ID: "ssh-service-inventory", Command: psCommand(windowsSSHServiceQuery)},
+		Action{ID: "strict-firewall-inventory", Command: psCommand(windowsFirewallProbeScript(22, true))},
+		Action{ID: "scoped-firewall-probe", Command: psCommand(windowsFirewallProbeScript(22, false))},
+		Action{ID: "scoped-firewall-inventory", Command: psCommand(windowsFirewallInventoryScript(22))},
+		Action{ID: "msi-signature", Command: msiSignatureCommand(`C:\fixtures\package.msi`, msiPublisherTailscale)},
+	)
 	for _, action := range actions {
 		for _, command := range [][]string{action.Command, action.RollbackCommand} {
 			script, ok := powerShellScript(command)
@@ -25,7 +43,7 @@ func TestGeneratedWindowsPowerShellParses(t *testing.T) {
 				continue
 			}
 			cmd := exec.Command(
-				"powershell.exe",
+				parser,
 				"-NoProfile",
 				"-NonInteractive",
 				"-Command",

@@ -231,21 +231,24 @@ func TestForeignScopeStillBlocksRescoping(t *testing.T) {
 	}
 }
 
-func TestTailscaleOwnedBroadRulesWarnInsteadOfBlocking(t *testing.T) {
-	// Tailscale's installer adds an any-port inbound rule per firewall profile.
-	// Blocking on it would make the recommended tailnet path unverifiable on
-	// every machine that uses Tailscale, so it is reported, not a dead end.
+func TestTailscaleBroadRulesBlockStrictButArePreservedInScopedAssist(t *testing.T) {
 	snapshot := healthySnapshot(PlatformWindows)
-	snapshot.Firewall.ThirdPartyBroadRules = []string{"Tailscale-In", "Tailscale-In"}
-	plan := (Planner{}).Build(DefaultProfile(), snapshot)
-	for _, blocker := range plan.Blockers {
-		if strings.Contains(blocker, "Broad inbound firewall rules") {
-			t.Fatalf("third-party transport rules must not block: %v", plan.Blockers)
-		}
+	snapshot.Firewall.ThirdPartyBroadRules = []string{"Tailscale-In"}
+	profile := DefaultProfile()
+	strict := (Planner{}).Build(profile, snapshot)
+	if !strings.Contains(strings.Join(strict.Blockers, " "), "Tailscale-In") {
+		t.Fatalf("strict must account for Tailscale's any-port firewall rule: %v", strict)
 	}
-	joined := strings.Join(plan.Warnings, " ")
-	if !strings.Contains(joined, "Tailscale-In") {
-		t.Fatalf("expected a precise warning naming the third-party rule: %v", plan.Warnings)
+	profile.Exposure.FirewallPolicy = FirewallScopedAssist
+	scoped := (Planner{}).Build(profile, snapshot)
+	if len(scoped.Blockers) > 0 || !hasOperation(scoped.Actions, "configure_firewall") ||
+		!strings.Contains(strings.Join(scoped.Warnings, " "), "Foreign") {
+		t.Fatalf("scoped-assist must preserve foreign rules and warn: %+v", scoped)
+	}
+	for _, action := range scoped.Actions {
+		if strings.Contains(strings.Join(action.Command, " "), "Tailscale-In") {
+			t.Fatalf("scoped-assist attempted to modify a third-party rule: %v", action)
+		}
 	}
 }
 
@@ -355,7 +358,7 @@ func TestFirewallRollbackToleratesAlreadyRestoredRules(t *testing.T) {
 		if !strings.Contains(rollback, "-ErrorAction SilentlyContinue; if($data.had)") {
 			t.Fatalf("managed rule lookup must tolerate a missing rule: %s", rollback)
 		}
-		if !strings.Contains(rollback, "Get-NetFirewallRule -Name $r.name -ErrorAction SilentlyContinue") {
+		if !strings.Contains(rollback, "Get-NetFirewallRule -PolicyStore PersistentStore -Name $r.name -ErrorAction SilentlyContinue") {
 			t.Fatalf("conflict restore must tolerate a missing rule: %s", rollback)
 		}
 		return

@@ -17,23 +17,9 @@ import (
 
 func probeSSHServer(ctx context.Context, platform Platform, profile Profile) (Capability, ServiceState, int) {
 	service := ServiceState{Name: profile.Advanced.LinuxSSHService}
-	port := 0
 	switch platform {
 	case PlatformWindows:
-		service.Name = profile.Advanced.WindowsSSHService
-		script := `$s=Get-CimInstance Win32_Service -Filter "Name='sshd'" -ErrorAction SilentlyContinue; $l=Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object {$_.OwningProcess -in (Get-Process sshd -ErrorAction SilentlyContinue).Id} | Select-Object -First 1; $exe=$null; if($s){$sp=$s.PathName; if($sp -match '^"([^"]+)"'){$exe=$Matches[1]}elseif($sp){$exe=($sp -split ' ')[0]}}; $bin=[bool]($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)); [pscustomobject]@{installed=[bool]$s;running=($s.State -eq 'Running');startPolicy=$s.StartMode;port=$l.LocalPort;path=(Get-Command sshd.exe -ErrorAction SilentlyContinue).Source;binaryExists=$bin}|ConvertTo-Json -Compress`
-		var v struct {
-			Installed    bool   `json:"installed"`
-			Running      bool   `json:"running"`
-			StartPolicy  string `json:"startPolicy"`
-			Port         int    `json:"port"`
-			Path         string `json:"path"`
-			BinaryExists bool   `json:"binaryExists"`
-		}
-		if runJSON(ctx, &v, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script) == nil {
-			binaryExists := v.BinaryExists
-			return Capability{Installed: v.Installed, Path: v.Path, BinaryExists: &binaryExists}, ServiceState{Name: "sshd", Installed: v.Installed, Running: v.Running, StartPolicy: v.StartPolicy}, v.Port
-		}
+		return systemWindowsSSHServer(ctx, profile.SSH.Port)
 	case PlatformMacOS:
 		service.Name = profile.Advanced.MacOSSSHLabel
 		_, err := runCommand(ctx, 8*time.Second, "launchctl", "print", "system/com.openssh.sshd")
@@ -54,7 +40,6 @@ func probeSSHServer(ctx context.Context, platform Platform, profile Profile) (Ca
 		}
 		return Capability{Installed: pathErr == nil, Path: path}, ServiceState{Name: name, Installed: pathErr == nil, Running: active, StartPolicy: map[bool]string{true: "enabled", false: "disabled"}[enabled]}, port
 	}
-	return Capability{}, service, port
 }
 
 func configuredSSHPort(ctx context.Context, sshdPath string) int {
@@ -75,30 +60,22 @@ type effectiveSSHConfig struct {
 	KbdInteractiveAuthentication bool
 	PubkeyAuthentication         bool
 	AuthorizedKeysFile           string
+	HostKeyPaths                 []string
 }
 
-// probeSSHEffectiveConfig dumps the global effective sshd configuration with
-// a single sshd -T run. Per-connection Match blocks (sshd -T -C ...) are not
-// evaluated: hosts whose authentication policy depends on Match criteria are
-// treated as unchecked, which fails closed. See docs/platform-support.md.
-func probeSSHEffectiveConfig(ctx context.Context, platform Platform, server Capability) effectiveSSHConfig {
-	if !server.Installed {
-		return effectiveSSHConfig{}
-	}
-	path := server.Path
-	if path == "" {
-		path, _ = exec.LookPath("sshd")
-	}
+// Source inspection limits which Match policies can reach this probe.
+// On Windows -C resolves stock/group and managed per-user key paths for the
+// initiating account rather than the elevated helper's account.
+func probeSSHEffectiveConfig(ctx context.Context, snapshot Snapshot) effectiveSSHConfig {
+	path, args := sshValidationCommand(snapshot, "-T")
 	if path == "" {
 		return effectiveSSHConfig{}
 	}
-	args := []string{"-T"}
-	if platform == PlatformWindows {
-		programData := os.Getenv("ProgramData")
-		if programData == "" {
-			programData = `C:\ProgramData`
+	if snapshot.Platform == PlatformWindows && (snapshot.windowsStockAdminMatch || snapshot.windowsManagedAdminTarget != "") {
+		if !validWindowsMatchUser(snapshot.TargetUser) {
+			return effectiveSSHConfig{}
 		}
-		args = append(args, "-f", filepath.Join(programData, "ssh", "sshd_config"))
+		args = append(args, "-C", "user="+windowsMatchUser(snapshot.TargetUser)+",host=localhost,addr=127.0.0.1")
 	}
 	out, err := runCommand(ctx, 8*time.Second, path, args...)
 	if err != nil {
@@ -109,10 +86,15 @@ func probeSSHEffectiveConfig(ctx context.Context, platform Platform, server Capa
 
 func parseEffectiveSSHConfig(out []byte) effectiveSSHConfig {
 	values := map[string]string{}
+	var hostKeyPaths []string
 	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 {
-			values[strings.ToLower(fields[0])] = strings.Join(fields[1:], " ")
+		line = strings.TrimSpace(line)
+		if option, value, ok := strings.Cut(line, " "); ok {
+			option, value = strings.ToLower(option), strings.TrimSpace(value)
+			if option == "hostkey" {
+				hostKeyPaths = append(hostKeyPaths, value)
+			}
+			values[option] = value
 		}
 	}
 	password, hasPassword := values["passwordauthentication"]
@@ -125,6 +107,7 @@ func parseEffectiveSSHConfig(out []byte) effectiveSSHConfig {
 		KbdInteractiveAuthentication: strings.EqualFold(keyboard, "yes"),
 		PubkeyAuthentication:         strings.EqualFold(pubkey, "yes"),
 		AuthorizedKeysFile:           values["authorizedkeysfile"],
+		HostKeyPaths:                 hostKeyPaths,
 	}
 }
 
@@ -150,24 +133,24 @@ func firstExistingService(ctx context.Context, names ...string) string {
 	return names[0]
 }
 
-func probeSSHConfig(ctx context.Context, platform Platform, server Capability) bool {
-	if !server.Installed {
-		return false
+func sshValidationCommand(snapshot Snapshot, check string) (string, []string) {
+	server, service := snapshot.SSHServer, snapshot.SSHService
+	if !server.Installed || (server.BinaryExists != nil && !*server.BinaryExists) {
+		return "", nil
 	}
-	path := server.Path
-	if path == "" {
-		path, _ = exec.LookPath("sshd")
-	}
-	if path == "" {
-		return false
-	}
-	args := []string{"-t"}
-	if platform == PlatformWindows {
-		programData := os.Getenv("ProgramData")
-		if programData == "" {
-			programData = `C:\ProgramData`
+	if snapshot.Platform == PlatformWindows {
+		if service.BindingError != "" || service.ConfigPath == "" || server.Path == "" {
+			return "", nil
 		}
-		args = append(args, "-f", filepath.Join(programData, "ssh", "sshd_config"))
+		return server.Path, []string{check, "-f", service.ConfigPath}
+	}
+	return server.Path, []string{check}
+}
+
+func probeSSHConfig(ctx context.Context, snapshot Snapshot) bool {
+	path, args := sshValidationCommand(snapshot, "-t")
+	if path == "" {
+		return false
 	}
 	_, err := runCommand(ctx, 8*time.Second, path, args...)
 	return err == nil
@@ -208,11 +191,19 @@ func isAdminDefaultAuthorizedKeysPath(configured string, snapshot Snapshot) bool
 
 func resolveEffectiveAuthorizedKeysPath(configured string, snapshot Snapshot) (string, error) {
 	fields := strings.Fields(configured)
+	// Windows reports the shared stock path as one value; ordinary per-user
+	// defaults sometimes add .ssh/authorized_keys2 for that same user.
+	if snapshot.Platform == PlatformWindows && len(fields) > 1 && !(len(fields) == 2 && fields[1] == ".ssh/authorized_keys2") {
+		return "", errors.New("unsupported extra Windows authorizedkeysfile paths")
+	}
 	if len(fields) == 0 {
 		return "", errors.New("effective authorizedkeysfile is empty")
 	}
 	configured = fields[0]
 	home, err := targetUserHome()
+	if snapshot.windowsTarget != nil {
+		home, err = snapshot.windowsTarget.Home, nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -234,9 +225,7 @@ func resolveEffectiveAuthorizedKeysPath(configured string, snapshot Snapshot) (s
 		configured = filepath.Join(home, configured)
 	}
 	configured = filepath.Clean(configured)
-	expectedSnapshot := snapshot
-	expectedSnapshot.SSHAuthorizedKeysFile = ""
-	expected, err := authorizedKeysPath(expectedSnapshot)
+	expected, err := authorizedKeysPath(snapshot)
 	if err != nil {
 		return "", err
 	}

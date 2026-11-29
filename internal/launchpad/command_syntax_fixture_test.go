@@ -26,6 +26,8 @@ func generatedSyntaxTestActions(t *testing.T, platform Platform) []Action {
 		snapshot.Firewall.Provider = "windows-firewall"
 	}
 	if platform == PlatformMacOS {
+		profile.SSH.Port = 22
+		profile.Exposure.FirewallPolicy = FirewallNone
 		snapshot.SSHService.Name = "com.openssh.sshd"
 		snapshot.Firewall.Provider = "application-firewall"
 	}

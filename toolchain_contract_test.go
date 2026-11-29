@@ -14,14 +14,20 @@ func TestWorkflowToolchainsFollowProjectSecurityMinimum(t *testing.T) {
 		t.Fatal(err)
 	}
 	patchMinimum := false
+	var version string
 	for _, line := range strings.Split(string(module), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == "go" {
-			patchMinimum = len(strings.Split(fields[1], ".")) == 3
+			version = fields[1]
+			patchMinimum = len(strings.Split(version, ".")) == 3
 		}
 	}
 	if !patchMinimum {
 		t.Fatal("go.mod must require a patch-level security minimum, not just a Go minor release")
+	}
+	dockerfile, err := os.ReadFile("deploy/hub/Dockerfile")
+	if err != nil || !strings.Contains(string(dockerfile), "golang:"+version+"-alpine AS builder") {
+		t.Fatalf("Hub Dockerfile must track the go.mod security minimum %s (read error: %v)", version, err)
 	}
 	for _, path := range []string{".github/workflows/ci.yml", ".github/workflows/release.yml"} {
 		data, err := os.ReadFile(path)

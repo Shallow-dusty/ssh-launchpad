@@ -20,8 +20,10 @@ export function commandsFor(group, platform = process.platform) {
     case "go": return [
       ["go", "test", "-p", "1", "./..."],
       ["go", "vet", "./..."],
-      ["go", "build", "-trimpath", "-o", `build/bin/ssh-launchpad${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad"]
+      ["go", "build", "-trimpath", "-o", `build/bin/ssh-launchpad${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad"],
+      ["go", "build", "-trimpath", "-o", `build/bin/ssh-launchpad-hub${platform === "win32" ? ".exe" : ""}`, "./cmd/ssh-launchpad-hub"]
     ];
+    case "hub-container": return [[process.execPath, "scripts/check-hub-container.mjs"]];
     case "race": return [["go", "test", "-p", "1", "-race", "./..."]];
     case "types": return [["pnpm", "--dir", "frontend", "run", "typecheck"]];
     case "ui": return [
@@ -29,14 +31,15 @@ export function commandsFor(group, platform = process.platform) {
       ["pnpm", "--dir", "frontend", "run", "test:e2e"]
     ];
     case "docs": return [
-      [process.execPath, "--test", "tests/docs-links.test.mjs", "tests/check-runner.test.mjs"],
+      [process.execPath, "--test", "tests/docs-links.test.mjs", "tests/check-runner.test.mjs", "tests/render-package-manifests.test.mjs"],
       [process.execPath, "scripts/check-docs.mjs"]
     ];
     case "scripts": return platform === "win32"
       ? [["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/check-pester.ps1"]]
       : [
-        ["shellcheck", "scripts/bootstrap.sh", "scripts/new-offline-pack.sh", "packaging/launchers/Start SSH Launchpad.command"],
-        ["go", "test", "-p", "1", "./internal/launchpad", "-run", "TestGeneratedUnixCommandSyntaxAndShellCheck", "-count=1"]
+        ["shellcheck", "scripts/bootstrap.sh", "scripts/install.sh", "scripts/new-offline-pack.sh", "packaging/launchers/Start SSH Launchpad.command"],
+        ["go", "test", "-p", "1", "./internal/launchpad", "-run", "TestGeneratedUnixCommandSyntaxAndShellCheck", "-count=1"],
+        [process.execPath, "--test", "tests/install-unix.test.mjs"]
       ];
     case "vuln": return [["go", "run", scannerVersions.govulncheck, "./..."]];
     case "security": return [
@@ -69,7 +72,7 @@ export function executeCommands(commands, root, spawn = spawnSync, platform = pr
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    if (process.argv.length > 3) throw new Error("Usage: node scripts/check.mjs [quick|full|release|go|race|types|ui|docs|scripts|vuln|security]");
+    if (process.argv.length > 3) throw new Error("Usage: node scripts/check.mjs [quick|full|release|go|race|types|ui|docs|scripts|vuln|security|hub-container]");
     const selection = process.argv[2] ?? "quick";
     const commands = selectedCommands(selection);
     const root = fileURLToPath(new URL("../", import.meta.url));

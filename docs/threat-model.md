@@ -14,7 +14,7 @@
 
 | Threat | Control |
 | --- | --- |
-| Malicious or replaced download | HTTPS, release manifest, mandatory SHA-256, explicit mirror/proxy; offline executables are hash-pinned and copied to privileged staging before execution |
+| Malicious or replaced download | HTTPS, release manifest, mandatory SHA-256, explicit mirror/proxy; offline executables are hash-pinned and copied to privileged staging before execution. Windows MSI additionally requires a valid Authenticode signature from the expected publisher. |
 | Secret committed to a profile | validation rejects private-key material; release scan and package smoke |
 | Accidental public exposure | tailnet-only default; explicit LAN/custom CIDRs; port and scope plan |
 | Lockout from restarting the only path | active transport detection, self-cut block, delayed action, external verify |
@@ -23,7 +23,7 @@
 | UI bypasses safety policy | UI and CLI call the same engine; executor owns confirmation gates |
 | Read-only command escalates | Check/Plan/Verify never invoke elevation |
 | WSL result misrepresents Windows | separate platform identity and adapters |
-| Firewall uncertainty is mistaken for safety | unknown/disabled providers and extra source scopes are Plan blockers |
+| Firewall uncertainty is mistaken for safety | strict blocks on unknown evidence and foreign broad allows; scoped-assist reports only scoped-rule confidence and leaves foreign rules intact |
 | Uninstall removes unrelated files | fixed install directory; uninstaller deletes only owned files and removes the directory only when empty |
 | Log leaks device details | local reports use restrictive permissions; artifacts are excluded from releases |
 | Tailscale auth key leaks through plans, journals, exports, or reports | the reviewable plan carries only a marker command; exact-key plus format-aware redaction covers action output, errors, journals, and reports; profile YAML exports strip the field |
@@ -80,11 +80,10 @@ simplified after the v0.2.3 hardening (the full-hardening implementation is
 preserved on the `archive/v0.2.3-full-hardening` branch). Do not re-add them
 without a concrete threat:
 
-- Effective-SSH probing uses the global `sshd -T` dump plus conservative
-  source policy inspection. Unsupported `Match`, custom `ListenAddress`,
-  included `Port`, recursive `Include`, or other connection-dependent policy
-  fails closed (see `docs/platform-support.md`); the tool does not claim
-  per-connection certainty from the global dump alone.
+- Effective SSH probing combines `sshd -T` with source-policy inspection.
+  Windows uses a connection-specific `-C` for its stock and managed per-user
+  administrator redirections. Unknown conditional policy and custom service
+  registrations are Plan blockers; see [platform support](platform-support.md).
 - The Windows rollback journal drops the owner-SID check; reparse-point and
   directory rejection remains, matching the unix `O_NOFOLLOW` checks.
 - The interactive process lock is an exclusive-create PID file with stale-PID

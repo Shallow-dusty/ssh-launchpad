@@ -1,0 +1,9 @@
+# Add only this handle to the selected existing HTTPS site.
+# Keep the /t prefix and leave all other site routes as they were.
+# Caddy 2.8+; keep the redeem capability out of access logs.
+log_skip /t/*
+handle /t/* {
+    reverse_proxy 127.0.0.1:18766 {
+        header_up X-SSHL-Client-IP {http.request.remote.host}
+    }
+}

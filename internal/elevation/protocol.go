@@ -27,15 +27,18 @@ const (
 var ErrCancelled = errors.New("elevation request cancelled")
 
 type Request struct {
-	Operation     launchpad.Stage        `json:"operation,omitempty"`
-	JournalPath   string                 `json:"journalPath,omitempty"`
-	JournalDigest string                 `json:"journalDigest,omitempty"`
-	SchemaVersion int                    `json:"schemaVersion"`
-	Profile       launchpad.Profile      `json:"profile"`
-	Options       launchpad.ApplyOptions `json:"options"`
-	ResponsePath  string                 `json:"responsePath"`
-	EventsPath    string                 `json:"eventsPath,omitempty"`
-	Language      string                 `json:"language,omitempty"`
+	Operation     launchpad.Stage          `json:"operation,omitempty"`
+	JournalPath   string                   `json:"journalPath,omitempty"`
+	JournalDigest string                   `json:"journalDigest,omitempty"`
+	SchemaVersion int                      `json:"schemaVersion"`
+	Profile       launchpad.Profile        `json:"profile"`
+	Options       launchpad.ApplyOptions   `json:"options"`
+	ResponsePath  string                   `json:"responsePath"`
+	EventsPath    string                   `json:"eventsPath,omitempty"`
+	Language      string                   `json:"language,omitempty"`
+	WindowsTarget *launchpad.WindowsTarget `json:"windowsTarget,omitempty"`
+	SessionID     string                   `json:"sessionId,omitempty"`
+	Revoke        *launchpad.RevokeOptions `json:"revoke,omitempty"`
 }
 
 type Response struct {
@@ -58,6 +61,12 @@ func NewRollbackRequest(journalPath, journalDigest, responsePath, eventsPath str
 	return Request{SchemaVersion: SchemaVersion, Operation: launchpad.StageRollback,
 		JournalPath: journalPath, JournalDigest: journalDigest, ResponsePath: responsePath, EventsPath: eventsPath,
 		Options: launchpad.ApplyOptions{Confirmed: true}}
+}
+
+func NewRevokeRequest(sessionID string, options launchpad.RevokeOptions, responsePath, eventsPath string) Request {
+	return Request{SchemaVersion: SchemaVersion, Operation: launchpad.StageRevoke,
+		SessionID: sessionID, Revoke: &options, ResponsePath: responsePath, EventsPath: eventsPath,
+		Options: launchpad.ApplyOptions{Confirmed: options.Confirmed}}
 }
 
 func PrecreateFile(path string) error {
@@ -156,8 +165,22 @@ func validateRequest(request Request) error {
 		}
 		return nil
 	}
-	if request.Operation != "" && request.Operation != launchpad.StageApply {
+	if request.Operation == launchpad.StageRevoke {
+		if request.Revoke == nil || !request.Revoke.Confirmed || !launchpad.ValidSessionID(request.SessionID) {
+			return errors.New("revoke requires an explicitly confirmed session ID")
+		}
+		return nil
+	}
+	if request.Operation != "" && request.Operation != launchpad.StageApply && request.Operation != launchpad.StageJoin {
 		return errors.New("unsupported elevation operation")
+	}
+	if request.Operation == launchpad.StageJoin && !launchpad.ValidSessionID(request.Options.SessionID) {
+		return errors.New("join elevation requires a valid session ID")
+	}
+	if request.WindowsTarget != nil {
+		if err := request.WindowsTarget.Validate(); err != nil {
+			return err
+		}
 	}
 	planDigest := strings.TrimSpace(request.Options.ExpectedPlanDigest)
 	if decoded, err := hex.DecodeString(planDigest); err != nil || len(decoded) != sha256.Size {

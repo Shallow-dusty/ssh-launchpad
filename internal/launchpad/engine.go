@@ -41,6 +41,14 @@ func (e *Engine) Check(ctx context.Context, profile Profile) (Report, error) {
 	return report, nil
 }
 
+func (e *Engine) PlanSession(ctx context.Context, profile Profile, sessionID string) (Report, error) {
+	if !ValidSessionID(sessionID) {
+		return finishReportError(newReport(StagePlan, profile.Name, time.Now().UTC()), ExitInvalidProfile, errors.New("invalid session ID"))
+	}
+	profile.sessionID = sessionID
+	return e.Plan(ctx, profile)
+}
+
 func (e *Engine) Plan(ctx context.Context, profile Profile) (Report, error) {
 	started := time.Now().UTC()
 	report := newReport(StagePlan, profile.Name, started)
@@ -67,7 +75,13 @@ func (e *Engine) Apply(ctx context.Context, profile Profile, opts ApplyOptions) 
 		return failedApplyReport(profile.Name, nil, ExitConfirmationRequired, ReasonMutationBusy, lockErr.Error())
 	}
 	defer release()
-	planReport, err := e.Plan(ctx, profile)
+	var planReport Report
+	var err error
+	if opts.SessionID != "" {
+		planReport, err = e.PlanSession(ctx, profile, opts.SessionID)
+	} else {
+		planReport, err = e.Plan(ctx, profile)
+	}
 	if err != nil {
 		return planReport, err
 	}
@@ -106,17 +120,33 @@ func (e *Engine) Verify(ctx context.Context, profile Profile) (Report, error) {
 	}
 	plan := e.Planner.Build(profile, snapshot)
 	report.Plan = &plan
-	report.Finished = time.Now().UTC()
+	report.Warnings = append(report.Warnings, plan.Warnings...)
 	if !plan.NoChanges || len(plan.Blockers) > 0 {
-		report.ExitCode = ExitVerificationFailed
-		report.ReasonCode = ReasonVerificationFailed
-		report.Error = "Verification found remaining drift."
+		message := "Verification found remaining drift."
 		if len(plan.Blockers) > 0 {
-			report.Error = "Verification is blocked: " + strings.Join(plan.Blockers, " ")
+			message = "Verification is blocked: " + strings.Join(plan.Blockers, " ")
 		}
-		report.Warnings = append(report.Warnings, plan.Warnings...)
-		return report, errors.New(report.Error)
+		return finishReportError(report, ExitVerificationFailed, errors.New(message))
 	}
+	if profile.configuresSSH() && snapshot.Platform == PlatformWindows &&
+		(!snapshot.SSHService.ListenerChecked || !snapshot.SSHService.ListenerOwned || snapshot.SSHService.ProcessID <= 0) {
+		return finishReportError(report, ExitVerificationFailed, errors.New("cannot attribute the SSH port's listening sockets to the registered sshd service PID"))
+	}
+	report.Connection, err = verifiedConnection(profile, snapshot)
+	if err != nil {
+		return finishReportError(report, ExitVerificationFailed, err)
+	}
+	if profile.configuresSSH() {
+		switch profile.firewallPolicy() {
+		case FirewallNone:
+			report.FirewallConfidence = FirewallUnmanaged
+		case FirewallScopedAssist:
+			report.FirewallConfidence = FirewallScopedForeignPreserved
+		case FirewallStrict:
+			report.FirewallConfidence = FirewallStrictScoped
+		}
+	}
+	report.Finished = time.Now().UTC()
 	report.Success = true
 	report.ExitCode = ExitOK
 	return report, nil

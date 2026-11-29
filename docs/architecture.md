@@ -112,8 +112,32 @@ Unknown file/runtime failures retain their raw detail. Exit codes are stable:
 | 7 | partial failure |
 | 8 | download failure |
 | 9 | unsupported platform or capability |
+| 10 | operator action required (`needs_human_action` and structured `humanAction`) |
 
 Reports keep network reachability, service health, effective authentication,
 configuration validity, authorized-key evidence, and firewall confidence as
-separate fields. Verify fails closed when authentication or firewall evidence is
-unknown.
+separate fields. Windows validates the executable and config from the SCM
+service registration, and Verify requires the requested listening sockets
+to belong to that service PID. UAC applies to the persisted initiating SID;
+the helper resolves its local account name and home using Windows.
+
+A successful SSH Verify includes `connection`: address, port, target user,
+OpenSSH configuration and SHA-256 host fingerprints from the effective
+`sshd -T` HostKey files' public companions. Non-ASCII users get an ASCII
+alias plus a `User` directive instead of a shell `ssh -l` invocation. Support
+exports omit these device-specific connection details.
+
+### Firewall policy
+
+- `strict` (default): requires the supported incoming-blocking firewall
+  profiles and complete SSH port/scope evidence. Only identified local legacy
+  OpenSSH rules and Launchpad's own rules are changed automatically on
+  Windows. Foreign broad rules block Apply. Verify: `strict_scoped`.
+- `scoped-assist`: uses Tailnet or explicit CIDRs. It preserves third-party
+  and GPO rules and verifies only the scoped rule. Optional Windows inbound
+  allow inventory is collected concurrently with a bounded budget and stays
+  outside the plan digest. Verify: `scoped_rule_only_foreign_preserved`.
+- `none` (also legacy `exposure.mode: none`): leaves the firewall untouched and
+  still requires public-key-only SSH. Verify: `unmanaged_by_request`.
+
+See [platform support](platform-support.md) for provider-specific boundaries.
