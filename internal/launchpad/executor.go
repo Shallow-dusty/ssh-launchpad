@@ -348,6 +348,14 @@ func (e Executor) RollbackVerified(ctx context.Context, journalPath, expectedDig
 	report.JournalPath = journalPath
 	ctx, release, lockErr := e.mutationContext(ctx)
 	if lockErr != nil {
+		// Diagnose a missing path without asking for elevation. A protected
+		// journal may not be visible until elevated; its actual contents and
+		// identity are still validated only while holding the mutation lock.
+		if errors.Is(lockErr, errMutationNeedsRoot) {
+			if _, err := os.Lstat(journalPath); errors.Is(err, os.ErrNotExist) {
+				return finishReportError(report, ExitInvalidProfile, fmt.Errorf("read rollback journal: %w", err))
+			}
+		}
 		return mutationFailure(report, lockErr, false)
 	}
 	defer release()

@@ -156,6 +156,27 @@ func TestJournalSetupAndReadFailuresNeverReturnSuccess(t *testing.T) {
 	}
 }
 
+func TestRollbackMissingJournalPrecedesElevationRequirement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal.json")
+	runner := &recordingRunner{}
+	executor := Executor{Runner: runner, MutationLock: func() (func(), error) { return nil, errMutationNeedsRoot }}
+	ctx := context.Background()
+	report, err := executor.Rollback(ctx, path)
+	if !errors.Is(err, os.ErrNotExist) || report.ExitCode != ExitInvalidProfile {
+		t.Fatalf("missing journal should be an input error: %+v %v", report, err)
+	}
+	journal := Journal{SchemaVersion: SchemaVersion, ID: "pending", Status: "completed",
+		Actions: []Action{{ID: "fixture", Reversible: true, RollbackCommand: []string{"undo"}}},
+		Results: []ActionResult{{ActionID: "fixture", Status: "completed"}}}
+	if err := writeJournalAtomic(path, &journal); err != nil {
+		t.Fatal(err)
+	}
+	report, err = executor.Rollback(ctx, path)
+	if err == nil || report.ExitCode != ExitNeedsElevation || len(runner.commands) != 0 {
+		t.Fatalf("existing journal must require the mutation lock: %+v %v", report, err)
+	}
+}
+
 // A digest-mismatched journal no longer blocks rollback: the digest is
 // self-computed and only flags accidental corruption, so the recovery path
 // warns and continues instead of refusing to recover.
